@@ -1,0 +1,92 @@
+1
+00:00:00,500 --> 00:00:05,279
+Alpha could tell you what to sell, and what it could cost. But you had to go and ask it.
+
+2
+00:00:05,639 --> 00:00:06,961
+Beta comes to you.
+
+3
+00:00:07,861 --> 00:00:14,048
+Twice every trading day, at 10:30 and 1:25 Pacific, the answer lands in your inbox.
+
+4
+00:00:14,408 --> 00:00:24,456
+Open one. This is from Friday, November 13: sell two XSP naked puts, 63 days out, for $1,216 of credit.
+
+5
+00:00:24,816 --> 00:00:31,451
+Four numbers lead: the credit, the chance of profit, the worst case in dollars, and the buying power it ties up.
+
+6
+00:00:31,811 --> 00:00:37,400
+Scroll down and it shows its work: why this trade ranked first, and every trade it turned down.
+
+7
+00:00:37,760 --> 00:00:42,368
+At the bottom, two timestamps: when the data was read, and when the answer went out.
+
+8
+00:00:43,268 --> 00:00:55,193
+The proposals themselves are smarter. After backtests on 14 years of S&P options, trades now open 60 days out instead of 45, and the iron condor is gone.
+
+9
+00:00:55,553 --> 00:01:03,340
+StormGlass also reads the trend now. A naked put is offered only when the 50-day average is above the 200-day.
+
+10
+00:01:04,240 --> 00:01:07,589
+To record your decision, hit reply and type one word.
+
+11
+00:01:07,949 --> 00:01:14,093
+Accepted, declined, modified, or closed. StormGlass logs it, and remembers what you hold.
+
+12
+00:01:14,993 --> 00:01:23,676
+Because it remembers, it tracks your buying power. Watch the paper account: each trade it takes uses some, and each one that closes gives it back.
+
+13
+00:01:24,036 --> 00:01:32,484
+By November 16, about $4,000 was left. So StormGlass cut its proposal from six lots to one, and said why.
+
+14
+00:01:33,384 --> 00:01:38,291
+After you sell, it keeps watch. Every close, each open position gets marked.
+
+15
+00:01:38,651 --> 00:01:46,587
+There is one exit rule: take profit at half the credit. This trade dipped, recovered, and closed at its target on November 11.
+
+16
+00:01:47,487 --> 00:01:54,804
+And it reports back: a paper P/L email every afternoon, a weekly report on Fridays, and a Monday outlook.
+
+17
+00:01:55,164 --> 00:01:59,772
+The outlook shows what's open, what expires first, and what could lose the most.
+
+18
+00:02:00,672 --> 00:02:07,456
+Nobody has to start any of this. A scheduler runs both scans every trading day, for two accounts at once.
+
+19
+00:02:07,816 --> 00:02:18,355
+In the Beta window, 21 of 22 scans ran on schedule. The one miss was fixed the next trading day. Since then, scans start within two seconds of their time.
+
+20
+00:02:19,255 --> 00:02:25,271
+The record so far: all 21 alerts delivered within five minutes, and all 21 complete.
+
+21
+00:02:25,631 --> 00:02:36,105
+On paper, the pilot book has taken 29 proposals. 26 are in the green, 16 closed at their target, and none has reached its stated worst case.
+
+22
+00:02:37,005 --> 00:02:42,488
+Coming in the release candidate: a sign-in page where you set your own account size and limits.
+
+23
+00:02:42,848 --> 00:02:48,779
+StormGlass Beta. Model estimates, not investment advice. It never places an order.
+
