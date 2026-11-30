@@ -11,6 +11,8 @@ shadow trader that takes every new proposal and closes on the exit signal (autop
   check   take-profit check for every user with taken positions (every 30 minutes, 6:30 to 13:15 PT)
   report  weekly report email (Fridays)
   actions answers tapped on the site (email buttons, spx_quant/actions.py); the site starts this right after a tap
+  samples test emails to the pilot, subjects marked [TEST]: a proposal and a take-profit question from the recorded
+          Sep 28 session, the Monday outlook and the Friday close from a copy of the real log; nothing is saved
   probe   feed check only: no logs, no email
 
 A lock object (lock/run, conditional put) keeps two runs off the same logs: a scan waits for it, a check skips.
@@ -263,6 +265,46 @@ def run(mode: str, parallel: bool) -> dict:
     return {"mode": mode, "date": day, "users": len(people), "saved": saved}
 
 
+SESSION = ROOT / "sample-session.json.gz"   # tests/data/cboe-2026-09-28-close.json.gz, copied in by the deploy
+
+
+def samples() -> dict:
+    from datetime import timedelta
+    from spx_quant import decisions, digest, notify, takeprofit as tp
+    u = next(x for x in users() if x["email"])
+    work = Path(tempfile.mkdtemp())
+    real, fake = User(0, u, work, False), User(1, u, work, False)
+    os.environ["STORMGLASS_USER"] = real.key   # the buttons in what this process builds name the pilot
+    mail, sent = notify.EmailChannel(real.email), []
+    fake.sg("scan", "--slot", "13:25", "--replay", str(SESSION), "--now", "2026-09-28T20:25:00+00:00", "--no-send")
+    conn = store.connect(fake.db)
+    a = conn.execute("SELECT alert_id, subject, text, html FROM alert WHERE kind = 'proposal' LIMIT 1").fetchone()
+    mail.send(f"[TEST] {a[1]}", a[2], a[3])
+    sent.append(a[1])
+    now = clock.now_utc()
+    decisions.record(conn, a[0], "accepted", now, "sample", source="cli", ref="sample")
+    al = store.get_alert(conn, a[0])
+    lim = tp.limit_price(al, decisions.fill_price(conn, a[0]))
+    hit = now + timedelta(seconds=1)
+    store.insert(conn, "tp_check", alert_id=a[0], market_date=clock.market_date(hit).isoformat(), ts=hit, quote_ts=hit,
+                 cost=round(lim - 0.10, 2), limit_price=lim, hit=1)
+    conn.commit()
+    time.sleep(2)
+    messages = [digest.eod(conn, clock.market_date(clock.now_utc()), reply_to=os.environ["SPX_QUANT_SMTP_USER"])]
+    conn.close()
+    real.say(load(real.key, real.db))
+    conn, today = store.connect(real.db), clock.market_date(clock.now_utc())
+    friday = today - timedelta(days=(today.weekday() - 4) % 7)
+    messages += [digest.monday(conn, today, "paper"), digest.build("friday", conn, friday, "paper")]
+    conn.close()
+    for m in messages:
+        if m:
+            mail.send(f"[TEST] {m[0]}", m[1], m[2])
+            sent.append(m[0])
+    print("\n".join(real.lines + fake.lines + [f"sent: {x}" for x in sent]))
+    return {"mode": "samples", "to": real.key, "sent": sent}
+
+
 def handler(event, context):
     mode = (event or {}).get("mode", "probe")
     secrets()
@@ -270,6 +312,11 @@ def handler(event, context):
         r = subprocess.run([sys.executable, "-m", "spx_quant", "probe"], cwd=ROOT, capture_output=True, text=True, timeout=300)
         print(r.stdout + r.stderr)
         return {"mode": mode, "ok": r.returncode == 0, "output": (r.stdout + r.stderr)[-4000:]}
+    if mode == "samples":
+        try:
+            return samples()
+        finally:
+            os.environ.pop("STORMGLASS_USER", None)
     if mode not in ("10:30", "13:25", "check", "report", "actions"):
         raise ValueError(f"unknown mode {mode}")
     hm = clock.to_local("PT", clock.now_utc()).strftime("%H:%M")

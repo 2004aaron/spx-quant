@@ -110,6 +110,28 @@ class RunnerTest(unittest.TestCase):
             self.r.handler({"mode": "10:30"}, None)
         self.assertEqual(self.keys("actions/"), ["actions/a@example.com/site-1.json"])
 
+    def test_samples_email_four_test_messages_whose_buttons_open_the_site(self):
+        import boto3
+        boto3.client("ssm").put_parameter(Name="/stormglass/actions/key", Value="k" * 32, Type="SecureString")
+        sent = []
+
+        class Mail:
+            def __init__(self, to):
+                self.to = to
+
+            def send(self, subject, body, html=None):
+                sent.append((self.to, subject, html or ""))
+        with mock.patch("spx_quant.notify.EmailChannel", Mail), mock.patch.dict(os.environ, {"STORMGLASS_SITE_URL": "https://site.example/"}):
+            out = self.r.handler({"mode": "samples"}, None)
+        self.assertEqual(len(sent), 4)
+        self.assertTrue(all(to == "a@example.com" and subject.startswith("[TEST] ") for to, subject, _ in sent))
+        self.assertIn("https://site.example/?act=", sent[0][2])   # the proposal
+        self.assertIn("It filled", sent[1][2])
+        self.assertIn("https://site.example/?act=", sent[1][2])   # the take-profit question
+        self.assertNotIn("mailto:", sent[0][2] + sent[1][2])
+        self.assertEqual(out["to"], "a@example.com")
+        self.assertEqual(self.keys("logs/"), ["logs/a@example.com.sql"])   # nothing saved
+
     def test_a_slot_already_logged_is_not_scanned_again(self):
         self.r.handler({"mode": "10:30"}, None)
         self.assertNotIn(("a@example.com", ("scan", "--slot", "10:30")), self.calls)

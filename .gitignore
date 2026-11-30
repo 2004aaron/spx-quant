@@ -17,6 +17,7 @@ cloud/sched/logdoc.py
 cloud/runner/spx_quant/
 cloud/runner/config/
 cloud/runner/logdoc.py
+cloud/runner/sample-session.json.gz
 cloud/shadow/spx_quant/
 cloud/shadow/config/
 cloud/.aws-sam/
