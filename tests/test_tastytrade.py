@@ -100,3 +100,17 @@ class RetryAndCacheTest(unittest.TestCase):
             second._get("/market-data/by-type", {"index": "VIX"})
         self.assertEqual(len(calls), 2)          # one 429, one answer; the second source read the cache
         sleep.assert_called_once_with(1.0)
+
+    def test_two_scans_writing_the_same_answer_at_once_both_get_it(self):
+        import tempfile
+        from concurrent.futures import ThreadPoolExecutor
+        answer = {"data": {"items": [{"symbol": "VIX", "last": "18"}]}}
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, {"TASTYTRADE_CACHE_DIR": tmp}):
+            def scan(_):
+                src = tastytrade.TastytradeSource(load_params())
+                src._call = lambda path, query=None: answer
+                return src._get("/market-data/by-type", {"index": "VIX"})
+            with ThreadPoolExecutor(8) as pool:
+                got = list(pool.map(scan, range(16)))
+            self.assertTrue(all(g == answer for g in got))
+            self.assertEqual([f for f in os.listdir(tmp) if f.endswith(".tmp")], [])

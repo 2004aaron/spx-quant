@@ -14,6 +14,7 @@ import gzip
 import hashlib
 import json
 import os
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -77,11 +78,15 @@ class TastytradeSource:
                     time.sleep(min(float(wait) if wait and wait.isdigit() else 2 ** (attempt + 1), 30))
                     continue
                 self._raise(e, path)
-        if hit:
-            os.makedirs(cache, exist_ok=True)
-            with open(hit + ".tmp", "w") as f:
-                json.dump(data, f)
-            os.replace(hit + ".tmp", hit)
+        if hit:   # a unique temp name per process and thread: two scans write the same answer at once
+            tmp = f"{hit}.{os.getpid()}.{threading.get_ident()}.tmp"
+            try:
+                os.makedirs(cache, exist_ok=True)
+                with open(tmp, "w") as f:
+                    json.dump(data, f)
+                os.replace(tmp, hit)
+            except OSError:
+                pass   # the cache only saves a fetch; failing to write it never fails the read
         return data
 
     def _raise(self, e, path):
