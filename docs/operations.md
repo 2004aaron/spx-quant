@@ -1,119 +1,90 @@
 # Operations
 
-## Daily schedule (Pacific time, trading days only)
+## How it runs (AWS, from December 2026)
 
-| Job | Time | Command | Why then |
-| --- | --- | --- | --- |
-| scan | 10:30 | `scan --slot 10:30` | A-KR1 morning scan; quotes are about 15 minutes old |
-| scan | 13:25 | `scan --slot 13:25` | end-of-day scan, 10 minutes after the 13:15 SPX options close |
-| mark | 13:45 | `mark` | values every logged proposal at closing quotes (US-09); 1:45 PM matches the user flow diagram |
+Everything runs in one AWS account, region `us-east-2` (Ohio), from the stack `stormglass-site`
+(`cloud/template.yaml`). EventBridge Scheduler starts each job on Pacific time, so daylight saving needs
+nothing. Weekends and NYSE holidays log a `market_closed` scan and send nothing; the early-close days are
+the engine's to handle (below).
 
-The diagram's log example shows the second scan at 12:50. That sample is labeled
-illustrative, and A-KR2 checks end-of-day proposals against the next morning's
-board, which only makes sense for a scan after the close, so the build keeps 13:25.
-Change `schedule.slots` and `schedule.eod_slot` together if you want 12:50.
-
-Weekends and NYSE holidays log a `market_closed` scan and send nothing. A scan that
-starts more than 30 minutes after its slot says so in the alert and logs a
-`scan_late` event. On the early-close days (November 27 and December 24, 2026) SPX
-options stop at 10:15 PT, so the 13:25 scan answers NO ADVICE (stale); the mark job
-accepts any board updated within 20 minutes of that day's close, so it still runs.
-
-## Schedule (Beta, from October 30, 2026)
-
-The scans run on GitHub Actions in a private repository, `stormglass-ops`, because the log
-carries the pilot's account size (QR-5). Each run checks out this repository's `main`, loads
-the encrypted logs, does its job and commits the logs back.
-
-| Run | Time (PT, weekdays) | Steps |
+| Job (Lambda) | When (PT) | What it does |
 | --- | --- | --- |
-| 10:30 slot | 10:30 | `scan --slot 10:30`; the alert is emailed (Gmail SMTP) and the send recorded |
-| 13:25 slot | 13:25 | `scan --slot 13:25` and its email, then decisions from email replies, then `mark` at the closing quotes |
-| weekly report | Fridays after the close | `report`, emailed |
-| Monday outlook | Mondays, about 05:30 | `digest monday --book paper --send`; skipped once Temporal sends it (below) |
+| `stormglass-runner` `10:30` | weekdays 10:30 | scan each user, autopilot, take-profit check |
+| `stormglass-runner` `13:25` | weekdays 13:25 | replies, take-profit check and close-out, scan, `mark` at the closing quotes, broker marks, autopilot, daily paper-book email |
+| `stormglass-runner` `check` | weekdays :05 and :35, 6:30 to 13:15 | `tp check` for each user |
+| `stormglass-runner` `report` | Fridays 14:07 | weekly report email |
+| `stormglass-digests` | Mondays 06:00, Fridays 17:00 | Monday outlook, Friday close |
+| `stormglass-shadow` | weekdays 13:30 | the two shadow logs |
 
-GitHub starts scheduled runs late, by hours on some days, so an outside cron starts the two
-slot runs on time through `workflow_dispatch`. The GitHub crons stay as late backups: a run
-that starts early waits for its slot, and a slot already logged is skipped.
+Quotes come from tastytrade's real-time REST API (`spx_quant/data/tastytrade.py`), read-only, with the
+OAuth refresh token in Parameter Store. VIX9D and VIX3M are not quoted there, so the engine builds them
+from SPX options with Cboe's VIX method.
 
-A failed send is recorded with its error and retried up to three times; after that a
-`delivery_failed` event goes into the weekly report. The email password is a repository
-secret (a Gmail app password), never a file.
+Users are every invited email that saved settings on the site, plus the autonomous account: $250,000
+Reg-T, no email, a shadow trader that takes every new proposal and closes on the exit signal
+(`cloud/runner/autopilot.py`). Each user has a log in the private bucket, `logs/<email>.sql` and
+`logs/auto.sql`, in `logdoc.py dump` format: a SQL dump that ends with a sha256 line, so a damaged copy is
+refused instead of loaded. The bucket keeps every overwritten version for 180 days. A run loads the logs it
+needs into SQLite files in `/tmp`, runs the engine's own commands on them (`python -m spx_quant ...`) and
+writes them back. A lock object, `lock/run`, written with a conditional put, keeps two runs off the same
+logs: a scan waits up to 10 minutes for it, a check skips. A lock older than 15 minutes is taken over.
+A step that fails prints a line and the run goes on; a log that cannot be saved fails the run, which
+EventBridge retries once.
 
-The Monday outlook is one email of the open positions: four totals, the 10 positions closest
-to expiry and the 10 with the largest stated worst case (the stress-test loss printed in each
-proposal), with buying power next to it. It reads one of two books. A book is a set of
-positions followed from entry to exit: `--book taken` holds the proposals you accepted or
-modified, at the lots you took, until you reply CLOSED or they expire; `--book paper` holds
-every proposal at full size until the first daily mark that flags the profit target or
-settles. The pilot gets the paper book for now. `--send` writes a `digest_monday` event with
-the date, so a second run that day sends nothing; a send that fails three times is a
-`delivery_failed` event in the weekly report. The GitHub cron that starts it can be hours
-late, so a Temporal Schedule takes it over once the Temporal account is connected (see
-"Temporal: the digest emails on a schedule" below).
+Until the pilot saves settings on the site, the runner uses the pilot's email, net liq and margin type from
+Parameter Store (`/stormglass/pilot/*`). The deploy copies them there from the runner repo's secrets.
+
+Decisions come back as email replies: ACCEPTED, DECLINED, MODIFIED <contracts>, CLOSED, FILLED or NOT
+FILLED as the first word. The 13:25 run reads the alert inbox over IMAP and records each reply from the
+user's own address with `reply ID "<text>" --ref <message id>`, which never counts the same reply twice.
+`decide` does the same from the command line. A failed send is recorded with its error and retried up to
+three times; after that a `delivery_failed` event goes into the weekly report.
+
+The Monday outlook is one email of the open positions: four totals, the 10 positions closest to expiry and
+the 10 with the largest stated worst case, with buying power next to it. It reads one of two books, chosen
+on the site. `taken` holds the proposals you accepted or modified, at the lots you took, until you close
+them or they expire; `paper` holds every proposal at full size until the first daily mark that flags the
+profit target or settles. The Friday close lists the week's closed contracts and their P/L. A marker in
+the bucket (`sent/<kind>/<date>/<email>`) keeps a retried start from sending twice.
 
 ```bash
 python -m spx_quant digest monday --book paper                 # print today's outlook
-python -m spx_quant digest monday --date 2026-11-16 --html outlook.html --out outlook.txt
+python -m spx_quant digest friday --date 2026-12-04 --html close.html --out close.txt
 ```
 
-Decisions come back as email replies. Reply to an alert with ACCEPTED, DECLINED,
-MODIFIED <contracts> or (later) CLOSED as the first word; the 13:25 run reads replies over
-IMAP and runs `reply ID "<text>" --ref <message id>`, which never counts the same reply
-twice. `decide` does the same from the command line.
+Watching it: each function prints its run to CloudWatch (`/aws/lambda/stormglass-runner` and so on). The
+runner repo's `site.yml` has `invoke` (run a function now and print what it returned) and `compare` (below).
 
-The log moves between runs as a SQL dump that ends with a sha256 line
-(`deploy/cloud/logdoc.py`), encrypted with AES-256. `load` refuses a copy whose checksum
-does not match, so a damaged copy never replaces the log. The profile is set fresh on every
-run from repository secrets and is never committed (QR-5). The 13:25 run has about 20
-minutes of slack: after the 13:15 close the quotes age past the 30-minute limit around 13:45.
+Early closes (November 27 and December 24, 2026): SPX options stop at 10:15 PT, so the 13:25 scan answers
+NO ADVICE (stale); the mark accepts any board updated within 20 minutes of that day's close, so it still runs.
 
-The older "StormGlass shadow log" task (2:30 PM PT) keeps running beside these; it writes
-its own documents and does not count toward any key result.
+### Two users at once
 
-## Two users at once
+Every user's scan in a run starts at the same moment from the same code and the same quotes (the
+tastytrade answers are cached for 3 minutes and shared). Nothing else is shared except
+`config/params.toml`, which a scan only reads. `tests/test_two_users.py` checks that on the recorded
+September 28 board: each log holds only its own scan and alert, the same board is sized per account (1 XSP
+strangle for $150,000 portfolio margin, 2 for $250,000 Reg-T), each user's outbox addresses only that user,
+and alert IDs are counted per log.
 
-Proposal 4.5 runs both pilot users off one copy of the code: each user has their own
-profile, their own log and their own schedule entry. Nothing else is shared except
-`config/params.toml`, which a scan only reads.
+### Shadow logs
 
-```
-same code, same slot
-├─ pilot   profile A ─▶ scan ─▶ log A ─▶ alert to A
-└─ demo    profile B ─▶ scan ─▶ log B
-```
+`cloud/shadow/` keeps two append-only JSONL logs in the bucket. `shadow/shadow-log.jsonl` is the
+frictionless benchmark: one SPX lot a day at mid, no account. `shadow/shadow-log-funded.jsonl` runs the
+same signals through a $150,000 XSP account with Reg-T margin, slippage and commissions. Both follow rules
+v2, record the regime gate without obeying it, and take profit at 50%. Through 2026-11-19 they read Cboe's
+delayed-quote CDN, which refused every request from November 20; on AWS they read tastytrade quotes. The
+days in between are missing, and a `note` line in each log marks the switch. A missing log
+is an error, never a fresh start. They do not count toward any key result.
 
-`tests/test_two_users.py` starts two `scan` processes at the same moment on the recorded
-September 28 board, one per user ($150,000 portfolio margin and $250,000 Reg-T), and checks:
+### Cutover from GitHub Actions (December 2026)
 
-- each log holds exactly its own scan and alert, and the alert carries its own profile
-- the same board is sized per account: 1 XSP strangle for one user, 2 for the other
-- each user's outbox addresses only that user
-- alert IDs are counted per log: both logs get the same first ID, and a second scan
-  adds `-2` only in the log it ran in
-
-From October 30 a second, simulated user runs live beside the pilot in every slot run:
-$250,000, Reg-T, no email, with its own encrypted log. Both scans start at the same
-moment. I operate it as a demonstration profile. It is not a pilot user and records no
-decisions.
-
-Each run prints the two logs side by side; to do it by hand, load both dumps with
-`logdoc.py load`, then:
-
-```bash
-python deploy/cloud/side_by_side.py pilot.db demo.db --labels pilot demo
-```
-
-One row per scheduled scan: when each user's scan started, what it answered, and the
-gap between the two start times. Account sizes stay out of the table (QR-5).
-
-## Linux host (optional)
-
-The GitHub runner replaces the rented host in proposal 4.5: it runs unattended and costs
-nothing. If a host is wanted later: a small Linux VM (proposal 5.5 prices a Hetzner CX23).
-Install Python 3.11+, clone the repo, set the clock to Pacific, then edit and load
-`deploy/cron/crontab.example`. Deploying an update is `git pull`; cron starts a fresh
-process each slot.
+The scans ran on GitHub Actions in the private repo `stormglass-ops` from October 30 to the cutover. For
+the side-by-side check the stack is deployed with `Parallel=true`: the runner then sends nothing, still
+loads `logs/` (the old runner's copies) and writes its result under `parallel/<date>/<slot>/`, and
+`python cloud/runner/compare.py BUCKET DATE SLOT KEYS...` prints both scans of a slot next to each other.
+MATCH needs the same outcome, structure, strikes and contracts, and credits within 10%. After matching
+slots the stack is deployed with `Parallel=false` and the old runner is switched off.
 
 ## Notification channels
 
@@ -152,326 +123,70 @@ credit, and the limit follows it.
 | Step | When | What is logged |
 | --- | --- | --- |
 | `tp check` | every 30 min, 6:30 to 13:15 PT, plus the 10:30 scan and the closing mark | one `tp_check` row per taken position: cost to close (ask on shorts, bid on longs), limit, hit |
-| `digest eod --send` | after the afternoon mark | `digest_eod` event; the email lists each touch with "It filled" / "Not filled" buttons |
+| the 13:25 alert | end of day | opens with "Did your take-profit fill?" and "It filled" / "Not filled" buttons when a touch is waiting |
 | reply `FILLED` | next reply pass | `closed` decision with `price` = the limit; P/L in the taken book uses that price |
 | reply `NOT FILLED` | next reply pass | `tp_unfilled` event; the position is asked about again on its next touch |
 | `tp presume` | after the closing check | no answer 3 trading days after the first touch: `closed`, source `presumed`, at the limit |
 
-A touch is not a fill: the Cboe quotes are about 15 minutes delayed, a 30-minute check can miss a
-short spike, and a limit can trade through without filling. The buttons make the investor the
+A touch is not a fill: a 30-minute check can miss a short spike, and a limit can trade through without
+filling. The buttons make the investor the
 source of truth; the presumed close keeps buying power from staying tied up when nobody answers.
 The paper book and the autonomous account still close at the closing mark's exit signal.
 
 ## Settings site (added 2026-11-15)
 
-Account settings live on a web page instead of a file. `cloud/` holds it:
+Account settings live on a web page instead of a file:
 
-- `cloud/template.yaml` (AWS SAM, a CloudFormation dialect for serverless apps): a Cognito user pool, one
-  Lambda serving the page and the profile API through an HTTP API, and a DynamoDB table `stormglass-users`
-  with one row per email.
+- A Cognito user pool, one Lambda serving the page and the profile API through an HTTP API, and a DynamoDB
+  table `stormglass-users` with one row per email (`cloud/template.yaml`, AWS SAM, a CloudFormation dialect
+  for serverless apps).
 - Sign-in is an emailed 6-digit code (Cognito custom auth, `cloud/app/auth.py`). No passwords. Only invited
   emails exist in the pool, and an unknown email fails the same way a wrong code does. Three wrong codes end
   the attempt; a code works for 10 minutes.
 - The API (`cloud/app/api.py`) takes the email from the signed-in token, never from the request, and checks
-  every save with `spx_quant.profile.validate`, so the page and `profile set` accept the same values.
-- The scans read this table once the runner repo has the variable `AWS_RUNNER_ROLE_ARN` (the stack's
-  `RunnerRoleArn` output). Before each run, `deploy/cloud/siteprofile.py EMAIL OUT.json` fetches the pilot's
-  row with the AWS command line tool, checks it with `profile.validate` and writes the run's profile file.
-  With the alerts switch off the profile's channel is `none`. No variable, no saved row, a value that fails
-  the check or any AWS error: the script exits 1, writes nothing, and the runner uses its secrets as before.
-- After a run saves its encrypted logs, it copies the plain dumps (`logdoc.py dump` format) to the bucket
-  `stormglass-logs-<account id>` as `logs/<email>.sql` and `logs/auto.sql`, where the Temporal worker
-  (item 8) will read them. The bucket blocks all public access and encrypts at rest (SSE-S3, keys managed
-  by S3). A failed copy prints a line and changes nothing else; the encrypted log stays the record.
-- The runner signs in with its own role (`RunnerRole` in the template), not the deploy role. It can do two
-  things: `dynamodb:GetItem` on the users table and `s3:PutObject` under `logs/`. Only runs on the main
-  branch of the runner repo can take it.
+  every save with `spx_quant.profile.validate`, so the page and `profile set` accept the same values. The
+  Portfolio tab reads the user's log from the bucket.
+- The runner reads every row with saved settings before a run. With the alerts switch off a user's channel
+  is `none`. A row that fails the check prints a line and that user is skipped.
 
-Deploys run from GitHub Actions in the runner repo (`site.yml`, action `deploy`), which signs in to AWS with
-OIDC (a short-lived token GitHub issues per run) and the `stormglass-deploy` role. `cloud/bootstrap.yaml`
-creates that role once; it can only touch StormGlass resources. The same workflow's `invite` action adds a
-user. Tests: `pip install -r cloud/requirements-dev.txt`, then `python -m unittest tests.test_cloud`
-(the API tests skip when moto is missing).
+## Deploy guide: AWS
 
-## Temporal: the digest emails on a schedule (added 2026-11-17)
+Deploys run from GitHub Actions in the runner repo (`site.yml`), which signs in to AWS with OIDC (a
+short-lived token GitHub issues per run) and the role `stormglass-deploy`. No AWS keys are stored anywhere.
+"Variable" and "secret" mean the runner repo's Settings, Secrets and variables, Actions.
 
-Temporal is a service that runs a function, called a workflow, and records each step, so a crash or a
-timeout resumes from the last finished step instead of starting over. Steps that touch the outside world
-are activities, and Temporal retries them. It replaces the GitHub cron for the Monday outlook, which
-GitHub can start hours late. Built and tested; not connected to a Temporal account yet.
+First time:
 
-- `cloud/worker/workflows.py`: `DigestWorkflow(kind, date)`. A Temporal Schedule (a timer Temporal keeps,
-  in a named time zone) starts it with the kind only. That run works out the market date and starts a child
-  run with the id `digest-<kind>-<date>`. Temporal refuses a second run under an id that already finished,
-  so a date sends once, whether the schedule or a person started it. A date that failed can be started again.
-- `cloud/worker/activities.py`: `list_users` reads the settings table and keeps the users whose Monday (or
-  Friday) switch is on, with the book each chose on the site. `send_digest` downloads the user's plain log
-  copy from the bucket (`logs/<email>.sql`), loads it into a temporary SQLite file with `logdoc.py`, builds
-  the email with `spx_quant.digest` (the same code as the command line) and sends it over the Gmail account
-  the alerts use. Each send gets three tries, 30 and 60 seconds apart. No log copy yet means nothing is
-  sent for that user. One user's failure does not hold back the others; the run is marked failed at the end.
-- `cloud/worker/worker.py`: the worker, the process that runs workflow and activity code. It is a Lambda
-  function (`stormglass-worker`) that Temporal Cloud invokes when a task is waiting, so nothing runs between
-  emails. This is Temporal's Serverless Workers feature, in public preview, through `run_worker` in the
-  Temporal Python SDK. The API key is read from SSM Parameter Store, not from the function's environment.
-  The function can scan the users table, read `logs/` in the bucket and read the two mail parameters and
-  the key. It cannot write anywhere.
-- `cloud/schedules.py`: creates or updates the schedules, Mondays 06:00 and Fridays 17:00
-  America/Los_Angeles, one per digest the engine builds (`digest.KINDS`). `--show` prints the plan.
-- Temporal's records hold the workflow inputs, so user email addresses are stored in Temporal Cloud. No
-  account numbers, settings or log rows leave AWS.
+1. AWS console, region US East (Ohio). CloudFormation, Create stack, upload `cloud/bootstrap.yaml`, name it
+   `stormglass-bootstrap`. It makes the OIDC trust for GitHub and the role `stormglass-deploy`, which only
+   the main branch of the runner repo can take and which can only touch StormGlass resources. Copy its
+   `RoleArn` output into the variable `AWS_ROLE_ARN`.
+2. Secrets: `SPX_QUANT_SMTP_USER` and `SPX_QUANT_SMTP_PASSWORD` (the Gmail account and app password the
+   alerts go out on), `TASTYTRADE_CLIENT_SECRET` and `TASTYTRADE_REFRESH_TOKEN` (a read-only OAuth grant),
+   `STORMGLASS_EMAIL_TO`, `STORMGLASS_NET_LIQ` and `STORMGLASS_MARGIN` (the pilot's fallback profile).
+3. Actions, "StormGlass settings site", Run workflow, action `deploy`. It copies the secrets into Parameter
+   Store (encrypted, `/stormglass/smtp/*`, `/stormglass/tastytrade/*`, `/stormglass/pilot/*`), builds and
+   deploys the stack and prints its outputs. `SiteUrl` is the page; `RunnerFunctionName` and
+   `ShadowFunctionName` are the scheduled jobs.
+4. Run it again with action `invite` and an email, then open `SiteUrl`, sign in with the emailed code and
+   save the settings.
+5. Action `invoke` with function `stormglass-runner` and payload `{"mode": "probe"}` checks the feed.
 
-Going live is stage 3 of the deploy guide below. Once the runner repo has the variable `TEMPORAL_ADDRESS`,
-`run.sh` skips its own Monday outlook, so nobody gets two. Without the Temporal variables, deploys and
-scans behave as before.
+Updates: code changed on main, run `deploy` again. The stack updates in place; users, settings and logs
+stay. New Gmail or tastytrade credentials: change the secrets and run `deploy`.
 
-Tests: `python -m unittest tests.test_temporal` (skipped without the packages in
-`cloud/requirements-dev.txt`). The workflows run on the SDK's time-skipping test server, the activities
-against moto's stand-in for AWS. The CI job `cloud` runs these, `test_cloud` and `cfn-lint` on every push.
+Cost (read November 19, 2026; check the Billing page after the first week). The account is on AWS's Free
+plan: $100 of credits at sign-up, no charges unless you upgrade, and the account closes by itself 6 months
+after it opened (about May 15, 2027) or when the credits run out. Usage is far inside the free allowances:
+about 600 Lambda runs a month, the longest a few minutes at 1 GB (a high guess is 60,000 GB-seconds of
+the 400,000 free), Cognito for 1 or 2 users (10,000 free), a handful of Parameter Store standard
+parameters (free), and a DynamoDB table, an HTTP API and a bucket of a few megabytes (cents a month on the
+Paid plan; not priced exactly).
 
-## Temporal: one workflow per proposal (added 2026-11-18)
-
-`ProposalWorkflow` in `cloud/worker/workflows.py` follows one proposal from the scan that logged it until
-the position is over. Its id is `proposal-<user>-<alert id>`, where the user is the email the alerts go to,
-or `auto` for the autonomous account. The log stays the record; the workflow adds two things: one email when
-a position you took reaches the profit target, and a place to look up where any proposal stands.
-
-- It learns what happened through signals. A signal is a message a client sends to a running workflow.
-  `decision` carries a reply the runner recorded (accepted, modified with the lots taken, declined, closed).
-  `marked` carries a daily mark (date, P/L, whether the profit target is flagged, whether it settled).
-- It waits for a decision until expiration at most. A declined proposal ends its run. A proposal nobody
-  answered ends as `not_taken` at the settlement mark, or 4 days after expiration if that mark never comes.
-- Once taken, it follows the marks. The first time a mark flags the profit target it runs the activity
-  `send_target`, which builds the email with `spx_quant.digest.target` from the log copy in the bucket and
-  sends it over the Gmail account the alerts use. One email per position. Replying CLOSED to it records the
-  close, the same as replying to the proposal. A mark more than a day old sends nothing, so connecting
-  Temporal to a log with long-open positions does not mail old news. A send that fails (5 tries over 15
-  minutes) is tried again at the next flagged mark and never ends the run. The site's alerts switch turns
-  the email off. The autonomous account has no inbox and gets none.
-- It ends on CLOSED or on the settlement mark and returns the P/L of the lots held at the last mark.
-- `status` is a query, a read of the run's state that changes nothing: status (`proposed`, `taken`,
-  `declined`, `not_taken`, `closed`, `settled`, `unsettled`), lots, P/L, the date of the last mark and what
-  happened to the email. In the Temporal Cloud page for the run, or
-  `temporal workflow query --workflow-id proposal-<user>-<alert id> --type status`.
-
-The runner feeds it. `deploy/cloud/lifecycle.py DB USER` runs at the end of every scan and mark run, after
-the log copy is in the bucket, and only when the runner repo has the variable `TEMPORAL_ADDRESS`. For each
-proposal still in play (not settled, or settled, declined or closed within the last 3 days; a NO CHANGE
-repeat only if it got a reply) it starts the run if there is none and sends the decisions and marks the run
-has not seen. Each signal carries the id of its log row. The workflow skips an id it already handled and
-publishes the last ids as its memo (a note on the run that can be read without a worker), which is how the
-next sync knows where to resume. A run with no memo yet has not been picked up by a worker, so the sync
-leaves it alone (`waiting` in its output) instead of queuing the same rows again. Nothing is written to the
-log, a sync cut short is finished by the next one, and an error prints a line and leaves the scan, the mark
-and the saved logs as they were. `--show` prints the plan and connects to nothing.
-
-What leaves AWS for Temporal Cloud with this: the user's email (in the workflow id), alert ids, expiration
-dates, lots, each decision and each mark's P/L. No account size, settings, strikes or quotes.
-
-Going live needs nothing beyond stage 3 of the deploy guide below: the scan workflow (`run.yml`) reads the same two
-variables and the secret `TEMPORAL_API_KEY`, and installs the Temporal SDK for this one step. If a worker
-without `ProposalWorkflow` was deployed before, deploy again with a new build id (variable
-`WORKER_BUILD_ID`) and register that version in Temporal Cloud ("Updates" in the guide). The first sync starts a run for every
-proposal in play and sends its whole history, a few hundred signals once.
-
-## Deploy guide: AWS and Temporal (added 2026-11-19)
-
-How to put the settings site and the Temporal workflows live, what they cost, and how to remove them.
-Nothing here is deployed yet. The steps were checked on November 19, 2026 against the AWS and Temporal
-documentation, the SAM command line tool's source (1.173.0) and the Temporal command line tool (1.10.1).
-They have not been run against a real account, so expect to adjust a label or two. Temporal's Lambda
-workers (Serverless Workers) are in public preview and Temporal says the setup may change.
-
-There are three stages. Each one leaves the scans working if you stop after it, and the scans keep
-running on the runner's secrets until the stage 2 variable exists.
-
-| Stage | Result | Where the work happens |
-| --- | --- | --- |
-| 1 | the settings site is up and you can sign in | AWS console once, then the `site.yml` workflow |
-| 2 | the scans use the settings saved on the site and copy their logs to the bucket | one variable in the runner repo |
-| 3 | Temporal sends the Monday outlook and follows each proposal | Temporal Cloud, AWS console, runner repo |
-
-Everything lives in one AWS region, `us-west-2` (Oregon); `site.yml` and `run.yml` in the runner repo
-(`stormglass-ops`) name it. "Variable" and "secret" below mean the runner repo's Settings, Secrets and
-variables, Actions. A stack is a set of AWS resources that CloudFormation creates, updates and deletes
-together from one template file.
-
-### Stage 1: the settings site
-
-1. Sign in to the AWS console and switch the region to US West (Oregon).
-2. CloudFormation, Create stack, upload `cloud/bootstrap.yaml`, name it `stormglass-bootstrap`, keep the
-   default parameter, tick the box that acknowledges it creates IAM resources with custom names, and
-   create it. It makes two things: the trust that lets GitHub Actions prove which repository a run
-   belongs to (an OIDC provider), and the role `stormglass-deploy`, which only the main branch of the
-   runner repo can take. If the stack already exists from an earlier try, update it with the current
-   file instead, because the role gained a bucket permission on November 16.
-3. Copy the stack's `RoleArn` output into the variable `AWS_ROLE_ARN`.
-4. In the runner repo, Actions, "StormGlass settings site", Run workflow, action `deploy`. It stores the
-   Gmail address and app password the alerts already use in Parameter Store (encrypted, under
-   `/stormglass/smtp/`), creates the stack `stormglass-site` and prints its outputs. `SiteUrl` is the page.
-5. Run the workflow again with action `invite` and your email. Use the address in the secret
-   `STORMGLASS_EMAIL_TO`, because the scans look the settings up by that address.
-6. Open `SiteUrl`, enter the email, type the 6-digit code it sends, check the values and press Save settings.
-
-If the deploy fails on a service the account may not use: a new AWS account is on the Free plan, which
-AWS limits to "select services". The services used here are Lambda, API Gateway, Cognito, DynamoDB, S3,
-Parameter Store, IAM and CloudFormation. I could not find AWS's list of excluded services, so the first
-deploy is the test. The error names the resource that failed.
-
-### Stage 2: the scans read the site
-
-1. Copy the `RunnerRoleArn` output of `stormglass-site` into the variable `AWS_RUNNER_ROLE_ARN`.
-2. The next scan prints `settings site: using the profile saved ...` and, after the logs are saved,
-   `log copied to S3` once per user. If it prints `using the runner's secrets` instead, the line before
-   it says why (no saved row for that email, a value that fails the check, or no AWS access).
-
-To go back, delete the variable. The secrets `STORMGLASS_NET_LIQ` and `STORMGLASS_MARGIN` are the
-fallback the whole time, so keep them in step with what you save on the site.
-
-### Stage 3: Temporal
-
-Do steps 3 to 7 in one sitting. From step 3 on the runner stops sending its own Monday outlook, and
-the Temporal one starts at step 7.
-
-1. Temporal Cloud: create the account (it asks for a credit card). Namespaces, Create Namespace: any
-   lowercase name, cloud provider AWS, region `us-west-2`, retention 30 days, authentication method API
-   keys. A namespace is one isolated set of workflows. The provider must be AWS for a Lambda worker, and
-   a namespace keeps the authentication method it was created with. Retention is how long a finished run stays
-   readable, and the once-per-date rule for the digests depends on the finished run still being there.
-2. Create an API key: your profile page, API Keys, Create API key. The longest life is 2 years. The key
-   is shown once. Temporal emails a warning 30, 20 and 10 days before it expires.
-3. Runner repo: variable `TEMPORAL_ADDRESS` = `<namespace>.<account id>.tmprl.cloud:7233`, variable
-   `TEMPORAL_NAMESPACE` = `<namespace>.<account id>` (the Namespaces list shows that id, and the Connect
-   button on the namespace's page shows the address), secret `TEMPORAL_API_KEY` = the key.
-4. Run "StormGlass settings site" with `deploy`. With all three set it stores the key in Parameter Store
-   (`/stormglass/temporal/api_key`), builds the worker and adds the function `stormglass-worker` to the
-   stack. Copy the new output `WorkerFunctionArn`.
-5. Temporal Cloud, your namespace, Workers, Create Worker Deployment. The Launch Stack button on that
-   page opens CloudFormation with Temporal's own template, which creates the role Temporal takes to
-   invoke the function. Its parameters: `LambdaFunctionARNs` = `WorkerFunctionArn`, `AssumeRoleExternalId`
-   = a string you make up (5 to 45 letters and digits; Temporal must present it to take the role, so
-   another Temporal customer cannot point their account at your function), `RoleName` as offered. Create
-   the stack and copy its `RoleARN` output.
-6. Back on the Create Worker Deployment page: name `stormglass`, build id `1` (both must match what the
-   function reports: `DEPLOYMENT` in `cloud/worker/worker.py` and the variable `WORKER_BUILD_ID`,
-   default 1), compute AWS Lambda, the function's ARN, the role's ARN, the same external id. Save. The
-   documentation says a version created on this page becomes the current one. Then Workers, Deployments,
-   `stormglass`, Actions on the version, Validate Connection. The same from the command line, with the
-   three `TEMPORAL_` values in the environment:
-
-   ```bash
-   temporal worker deployment create-version --deployment-name stormglass --build-id 1 \
-     --aws-lambda-function-arn WORKER_FUNCTION_ARN --aws-lambda-assume-role-arn ROLE_ARN \
-     --aws-lambda-assume-role-external-id EXTERNAL_ID
-   temporal worker deployment set-current-version --deployment-name stormglass --build-id 1
-   ```
-7. Run "StormGlass settings site" with `schedules`. It prints `stormglass-digest-monday: created`.
-
-Checks:
-
-- The next scan ends with one lifecycle line per user, for example
-  `lifecycle: 3 started, 41 signals, 0 waiting, 0 finished, 0 failed`. The first
-  sync sends each open proposal's whole history. `waiting` counts runs that no worker has picked
-  up yet; if it stays above zero for two scans, the worker is not being invoked.
-- `temporal schedule trigger --schedule-id stormglass-digest-monday` (same three values in the
-  environment) starts the Monday outlook now. It
-  sends a real email to every user with the Monday switch on, and that date will not send again.
-- Worker output is in CloudWatch, log group `/aws/lambda/stormglass-worker`.
-
-What Temporal's troubleshooting page says about the usual failures: "Invalid connection" on Validate
-Connection means a wrong function or role ARN or an external id that does not match. "Task Queue not
-registered" means the function started and stopped before it could ask for work, so read its log (a
-missing parameter or an expired key). A deployment name or build id that differs from what the function
-reports makes Temporal invoke it over and over.
-
-Two gaps on main today. The Friday schedule is created only once `digest friday` is on main (PR #81);
-run `schedules` again then. And the runner change that sends the Friday close itself (stormglass-ops
-PR #1) needs the same `TEMPORAL_ADDRESS` guard as the Monday step before it merges, or Friday sends twice.
-
-### Updates
-
-- Site or worker code changed on main: run `deploy` again. The stack name is the same, so it updates in
-  place and users, saved settings and logs stay.
-- Workflow code changed in a way that alters the order of steps: set `WORKER_BUILD_ID` to the next
-  number, deploy, create a version with that build id (step 6) and make it current. Then delete the old
-  version (`temporal worker deployment delete-version --deployment-name stormglass --build-id 1`). Both
-  versions point at the same function, which now reports the new id, and a version whose id the function
-  does not report is the invoke-over-and-over case above. Temporal recommends one published Lambda
-  version per build id for production; this stack uses the plain function ARN, which its documentation
-  allows for development.
-- New Temporal API key: put it in the secret and run `deploy`. The function reads the key when a fresh
-  copy starts and keeps it while that copy stays warm, so leave the old key enabled for a day before
-  deleting it. An expired key stops the digests and the lifecycle sync. It does not touch the scans.
-- New Gmail app password: change the two SMTP secrets and run `deploy`.
-
-### Cost
-
-Read on November 19, 2026. Prices change, so check the Billing page in each console after the first week.
-
-AWS. The account is on the Free plan: $100 of credits at sign-up, no charges at all unless you upgrade
-to the Paid plan, and the account closes by itself 6 months after it was opened (opened November 15,
-2026, so about May 15, 2027) or when the credits run out, whichever is first. AWS then keeps the data
-for 90 days, and upgrading within that time keeps the account. Usage here is far inside the allowances
-that are free on both plans:
-
-| Service | What this uses in a month | Allowance or price |
-| --- | --- | --- |
-| Lambda | a few hundred short runs of the site functions; the worker runs for at most 5 minutes at 512 MB when Temporal has work, a few times around each scan. A high guess is 70,000 GB-seconds (memory times run time) | 1 million requests and 400,000 GB-seconds a month free, then $0.20 per million requests |
-| Cognito | 1 or 2 users who sign in | 10,000 monthly users free on the Essentials tier, the default for a new pool, with no end date |
-| Parameter Store | 3 standard parameters | no charge |
-| DynamoDB, API Gateway, S3, CloudWatch logs | a table of a few rows with point-in-time recovery, a few hundred page and API calls, two log copies of a few megabytes written about 90 times each, a few megabytes of function output | prices not looked up; at this size I expect cents a month on the Paid plan |
-
-Temporal Cloud. No monthly fee on the pay-as-you-go plan. It bills actions at $50 per million (the first
-5 million), plus 10% of usage for support, plus storage ($0.042 per GB-hour for running workflows,
-$0.00105 for finished ones). An action is a billable step: starting a workflow, each activity try, each
-signal, each timer, each query. A new account gets $150 of credits that expire after 90 days, and the
-card is not charged in that time while credits remain. My estimate for this project, not a measurement:
-each mark or reply costs 2 actions (the signal and the timer the workflow sets while it waits for the
-next one), so 30 open proposals marked on 21 trading days come to about 1,300 actions, the first sync
-adds about 1,000 once, and the two digests add about 40. That is under 5,000 actions a month, about 25
-cents. The storage is a few megabytes.
-
-Gmail and GitHub Actions cost nothing more than they do today.
-
-### Turning it off
-
-Temporal only, keeping the site:
-
-1. Delete the variables `TEMPORAL_ADDRESS` and `TEMPORAL_NAMESPACE` and the secret `TEMPORAL_API_KEY`.
-   The runner sends its own Monday outlook again and stops the lifecycle sync.
-2. Temporal Cloud: Namespaces, the namespace, Edit, Delete Namespace, type `DELETE`. This removes its
-   running workflows, schedules and task queues at once and cannot be undone. Do it in the same sitting
-   as step 1, or Monday sends twice. Then delete the API key (profile page, API Keys).
-3. CloudFormation: delete the stack that Launch Stack created (the Temporal role).
-4. The function `stormglass-worker` stays in `stormglass-site`. A deploy without the Temporal variables
-   does not remove it, because `sam deploy` reuses a stack's earlier parameter values when none are
-   passed. With the namespace and the role gone nothing can invoke it, and Lambda bills only for runs.
-   Delete `/stormglass/temporal/api_key` in Parameter Store by hand.
-
-I did not find how to close a Temporal Cloud account. With no namespace there is no usage to bill; ask
-Temporal support if the account itself should go.
-
-Everything on AWS:
-
-1. Check that the secrets `STORMGLASS_NET_LIQ` and `STORMGLASS_MARGIN` hold the settings you want, then
-   delete the variable `AWS_RUNNER_ROLE_ARN`. The scans are back on the secrets.
-2. Do the Temporal steps above if stage 3 was live.
-3. S3: empty the bucket `stormglass-logs-<account id>`. CloudFormation cannot delete a bucket with
-   objects in it. The encrypted logs in the runner repo are the record; these are copies.
-4. CloudFormation: delete `stormglass-site`. This removes the page, the user pool with its invited
-   users, the table with the saved settings, the functions, the bucket and the runner role.
-5. Parameter Store: delete `/stormglass/smtp/user` and `/stormglass/smtp/password`. The workflow wrote
-   them, so the stack does not own them, and one of them is the Gmail app password.
-6. CloudWatch, Log groups: delete the groups that start with `/aws/lambda/stormglass-`. Lambda created
-   them, they are not part of the stack, and they never expire by themselves.
-7. S3 and CloudFormation: `sam deploy` made a stack `aws-sam-cli-managed-default` with a bucket for
-   uploaded code. Empty that bucket (the console's Empty button also removes old versions), then delete
-   the stack.
-8. CloudFormation: delete `stormglass-bootstrap` last, then the variable `AWS_ROLE_ARN`. After this
-   GitHub Actions has no way into the account.
-
-On the Free plan, doing nothing also ends it: the account closes at 6 months and AWS erases it 90 days
-later.
+Turning it off: empty the bucket `stormglass-logs-<account id>` (all versions), delete the stack
+`stormglass-site`, delete the parameters under `/stormglass/`, the log groups that start with
+`/aws/lambda/stormglass-`, the stack `aws-sam-cli-managed-default` after emptying its bucket, and last
+`stormglass-bootstrap` and the variable `AWS_ROLE_ARN`.
 
 ## Repeat policy: short "no change" messages (decided 2026-09-28)
 
@@ -516,13 +231,6 @@ write the P/L tastytrade shows at the close into a CSV with the columns
 
 Each prints a markdown table. Commit the output. The exit code is 0 only when the
 target is met.
-
-## Cutting over from the shadow log
-
-The cloud scheduled task "StormGlass shadow log" still runs `shadow-runner.py` once a
-day at 2:30 PM PT and keeps its own JSONL log. It opens one lot every day regardless
-of the gate, which is useful for measuring the gate and useless for A-KR1. Keep it
-running until the scheduled `scan` jobs have logged a clean week, then pause it.
 
 ## Account tiers and limits (decided 2026-10-06)
 

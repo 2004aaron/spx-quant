@@ -194,13 +194,14 @@ class GuideTest(unittest.TestCase):
     def test_the_deploy_guide_names_what_the_templates_define(self):
         guide = (self.root / "docs" / "operations.md").read_text().split("## Deploy guide")[1].split("\n## ")[0]
         have = self.names("template.yaml", "Outputs") | self.names("bootstrap.yaml", "Outputs")
-        for out in ("SiteUrl", "RunnerRoleArn", "WorkerFunctionArn", "RoleArn"):
+        for out in ("SiteUrl", "RunnerFunctionName", "ShadowFunctionName", "RoleArn"):
             self.assertIn(out, have)
             self.assertIn(f"`{out}`", guide)
         text = (self.root / "cloud" / "template.yaml").read_text()
-        for word in ("/stormglass/smtp", "/stormglass/temporal/api_key", "FunctionName: stormglass-worker", "stormglass-logs-${AWS::AccountId}"):
+        for word in ("/stormglass/smtp", "/stormglass/tastytrade", "/stormglass/pilot", "FunctionName: stormglass-runner",
+                     "FunctionName: stormglass-shadow", "stormglass-logs-${AWS::AccountId}"):
             self.assertIn(word, text)
-        for word in ("/stormglass/smtp/password", "/stormglass/temporal/api_key", "`stormglass-worker`", "stormglass-logs-<account id>"):
+        for word in ("/stormglass/smtp/*", "/stormglass/tastytrade/*", "/stormglass/pilot/*", "stormglass-logs-<account id>"):
             self.assertIn(word, guide)
 
 

@@ -12,6 +12,11 @@ data/cache/
 recordings/
 .cache/
 cloud/app/spx_quant/
-cloud/worker/spx_quant/
-cloud/worker/logdoc.py
+cloud/sched/spx_quant/
+cloud/sched/logdoc.py
+cloud/runner/spx_quant/
+cloud/runner/config/
+cloud/runner/logdoc.py
+cloud/shadow/spx_quant/
+cloud/shadow/config/
 cloud/.aws-sam/
