@@ -130,5 +130,22 @@ class RunnerTest(unittest.TestCase):
         self.assertEqual(self.keys("lock/"), [])
 
 
+
+class CompareTest(unittest.TestCase):
+    def test_same_scan_matches_and_a_different_size_does_not(self):
+        import compare
+        from spx_quant import pipeline, store
+        from tests.helpers import PARAMS, pm150, replay
+        with tempfile.TemporaryDirectory() as tmp:
+            db = str(Path(tmp) / "log.db")
+            conn = store.connect(db)
+            pipeline.scan(conn, replay(), pm150(), PARAMS, "13:25", send=False)
+            conn.close()
+            a = compare.scan(db, DAY, "13:25")
+        self.assertEqual(a["outcome"], "proposal")
+        self.assertTrue(compare.same(a, dict(a, credit=a["credit"] * 1.05)))
+        self.assertFalse(compare.same(a, dict(a, contracts=a["contracts"] + 1)))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -28,7 +28,7 @@ def scan(db: str, day: str, slot: str) -> dict | None:
         return None
     a = c.execute("SELECT * FROM alert WHERE alert_id=?", (s["alert_id"],)).fetchone() if s["alert_id"] else None
     out = {"outcome": s["outcome"]}
-    if a:
+    if a and a["legs"]:
         legs = json.loads(a["legs"])
         out.update(strategy=a["strategy"], strikes="/".join(f"{l['strike']:g}{l['right']}" for l in sorted(legs, key=lambda l: l["strike"])),
                    contracts=a["contracts"], credit=a["credit"])
