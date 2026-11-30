@@ -124,6 +124,8 @@ Resources:
           USERS_TABLE: !Ref UsersTable
           CLIENT_ID: !Ref UserPoolClient
           LOG_BUCKET: !Ref LogBucket
+          ACTION_PARAM: /stormglass/actions/key
+          RUNNER_FUNCTION: stormglass-runner
       Policies:
         - Statement:
             - Effect: Allow
@@ -132,6 +134,15 @@ Resources:
             - Effect: Allow
               Action: s3:GetObject
               Resource: !Sub ${LogBucket.Arn}/logs/*
+            - Effect: Allow
+              Action: s3:PutObject
+              Resource: !Sub ${LogBucket.Arn}/actions/*
+            - Effect: Allow
+              Action: ssm:GetParameter
+              Resource: !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/stormglass/actions/key
+            - Effect: Allow
+              Action: lambda:InvokeFunction
+              Resource: !Sub arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:stormglass-runner
       Events:
         Page:
           Type: HttpApi
@@ -145,6 +156,9 @@ Resources:
         GetPortfolio:
           Type: HttpApi
           Properties: {ApiId: !Ref SiteApi, Method: GET, Path: /api/portfolio, Auth: {Authorizer: Cognito}}
+        PostAct:   # no sign-in: the signed token in the email link is the proof (spx_quant/actions.py)
+          Type: HttpApi
+          Properties: {ApiId: !Ref SiteApi, Method: POST, Path: /api/act}
 
   # Monday outlook and Friday close (sched/digests.py).
   DigestFunction:
@@ -222,7 +236,7 @@ Resources:
               Resource: [!Sub "${LogBucket.Arn}/logs/*", !Sub "${LogBucket.Arn}/parallel/*"]
             - Effect: Allow
               Action: [s3:GetObject, s3:PutObject, s3:DeleteObject]
-              Resource: !Sub ${LogBucket.Arn}/lock/*
+              Resource: [!Sub "${LogBucket.Arn}/lock/*", !Sub "${LogBucket.Arn}/actions/*"]
             - Effect: Allow
               Action: s3:ListBucket
               Resource: !GetAtt LogBucket.Arn
@@ -232,6 +246,7 @@ Resources:
                 - !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter${SmtpParam}
                 - !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/stormglass/tastytrade
                 - !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/stormglass/pilot
+                - !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/stormglass/actions
       Events:
         Scan1030:
           Type: ScheduleV2

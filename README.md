@@ -83,7 +83,7 @@ grading table in [`docs/okrs.md`](docs/okrs.md).
 | US-07 alerts | each scan queues one message in the log, plain text plus an HTML card; Gmail (through the scheduled run) or Discord sends it; delivery recorded with retries | `notify.py`, `alert.py`, `htmlmail.py` |
 | US-08 append-only log | scan, alert, delivery, mark, feedback and event tables; updates and deletes refused | `store.py` |
 | US-09 daily marks | every open proposal marked at the closing quotes; flags the 50% profit target (the only exit rule); settlement at expiration | `mark.py` |
-| US-10 decisions | accepted, declined, modified N or closed, from the CLI or an email reply | `decisions.py` |
+| US-10 decisions | accepted, declined, modified N or closed, from the buttons in each email (recorded on the site), an email reply or the CLI | `decisions.py`, `actions.py` |
 | US-11, US-12 weekly report | advisor book vs your book, predicted vs realized worst case, failures and anomalies | `report.py` |
 | Monday outlook and Friday close emails (issue #63) | open positions on Monday morning (the 10 closest to expiry and the 10 with the largest stated worst case) and the week's closed contracts on Friday, for the book you took or the paper book | `digest.py` |
 | US-13 remaining buying power (stretch) | sizes against buying power left after open positions | `sizing.py` |

@@ -94,6 +94,22 @@ class RunnerTest(unittest.TestCase):
         self.assertIn(("a@example.com", ("mark",)), self.calls)
         self.assertEqual(os.environ["TASTYTRADE_REFRESH_TOKEN"], "r")
 
+    def test_a_tapped_answer_is_recorded_like_a_reply_and_removed_once_saved(self):
+        import json
+        self.s3.put_object(Bucket="logs-test", Key="actions/a@example.com/site-1.json",
+                           Body=json.dumps({"alert_id": "A1", "text": "DECLINED", "ref": "site-1", "at": "t"}).encode())
+        self.r.handler({"mode": "actions"}, None)
+        self.assertIn(("a@example.com", ("reply", "A1", "DECLINED", "--ref", "site-1", "--source", "site")), self.calls)
+        self.assertEqual(self.keys("actions/"), [])
+        self.assertEqual([k for k, a in self.calls if a[0] == "scan"], [])
+        self.assertEqual(self.keys("logs/"), ["logs/a@example.com.sql"])   # only the user who tapped was loaded and saved
+
+    def test_parallel_leaves_tapped_answers_for_the_live_runner(self):
+        self.s3.put_object(Bucket="logs-test", Key="actions/a@example.com/site-1.json", Body=b'{"alert_id": "A1", "text": "DECLINED", "ref": "site-1"}')
+        with mock.patch.dict(os.environ, {"PARALLEL": "true"}):
+            self.r.handler({"mode": "10:30"}, None)
+        self.assertEqual(self.keys("actions/"), ["actions/a@example.com/site-1.json"])
+
     def test_a_slot_already_logged_is_not_scanned_again(self):
         self.r.handler({"mode": "10:30"}, None)
         self.assertNotIn(("a@example.com", ("scan", "--slot", "10:30")), self.calls)

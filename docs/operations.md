@@ -13,6 +13,7 @@ the engine's to handle (below).
 | `stormglass-runner` `13:25` | weekdays 13:25 | replies, take-profit check and close-out, scan, `mark` at the closing quotes, broker marks, autopilot, daily paper-book email |
 | `stormglass-runner` `check` | weekdays :05 and :35, 6:30 to 13:15 | `tp check` for each user |
 | `stormglass-runner` `report` | Fridays 14:07 | weekly report email |
+| `stormglass-runner` `actions` | right after a button tap | records the tapped answers |
 | `stormglass-digests` | Mondays 06:00, Fridays 17:00 | Monday outlook, Friday close |
 | `stormglass-shadow` | weekdays 13:30 | the two shadow logs |
 
@@ -34,11 +35,18 @@ EventBridge retries once.
 Until the pilot saves settings on the site, the runner uses the pilot's email, net liq and margin type from
 Parameter Store (`/stormglass/pilot/*`). The deploy copies them there from the runner repo's secrets.
 
-Decisions come back as email replies: ACCEPTED, DECLINED, MODIFIED <contracts>, CLOSED, FILLED or NOT
-FILLED as the first word. The 13:25 run reads the alert inbox over IMAP and records each reply from the
-user's own address with `reply ID "<text>" --ref <message id>`, which never counts the same reply twice.
-`decide` does the same from the command line. A failed send is recorded with its error and retried up to
-three times; after that a `delivery_failed` event goes into the weekly report.
+Decisions come back from the buttons in each email. "I took it", "I passed" and "Took fewer" on a
+proposal, and "It filled" / "Not filled" on a take-profit question, open the settings site with a signed
+link (`spx_quant/actions.py`: the user, the alert and the answer, HMAC-SHA256 with the key in
+`/stormglass/actions/key`, good for 60 days). The page says what will be recorded and asks for one more
+tap, because mail scanners open links but never press buttons; "Took fewer" asks for the lots, and a
+fill price is optional. The API (`POST /api/act`, no sign-in: the signature is the proof) queues the
+answer under `actions/<email>/` and starts the runner, which records it within a minute with
+`reply ID TEXT --source site`, the same path as an email reply, and deletes it once the log is saved.
+A second tap on the same answer is recorded once. Replying to the email with ACCEPTED, DECLINED,
+MODIFIED <contracts>, CLOSED, FILLED or NOT FILLED as the first word still works: the 13:25 run reads the
+alert inbox over IMAP and records each reply from the user's own address. A failed send is recorded with
+its error and retried up to three times; after that a `delivery_failed` event goes into the weekly report.
 
 The Monday outlook is one email of the open positions: four totals, the 10 positions closest to expiry and
 the 10 with the largest stated worst case, with buying power next to it. It reads one of two books, chosen

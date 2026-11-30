@@ -242,11 +242,8 @@ def _ask(t: tp.Touch, reply_to: str | None) -> str:
     detail = f"{legs} · {t.lots} lot{'s' * (t.lots != 1)} · expires {_day(a['legs'][0]['exp'])}"
     if not t.today:
         detail += f" · logged as filled {_day(t.presume_on().isoformat())} if no answer"
-    buttons = ""
-    if reply_to:
-        href = lambda body: f"mailto:{reply_to}?subject={h.quote(f'Re: [StormGlass {t.aid}]')}&body={h.quote(body)}"
-        buttons = (f'<table cellpadding="0" cellspacing="0" style="margin:10px 0 0 0"><tr>'
-                   f'{h._button("It filled", href("FILLED"), True)}{h._button("Not filled", href("NOT FILLED"), False)}</tr></table>')
+    row = h.answers(t.aid, [("It filled", "filled", True), ("Not filled", "not_filled", False)], reply_to)
+    buttons = f'<table cellpadding="0" cellspacing="0" style="margin:10px 0 0 0"><tr>{row}</tr></table>' if row else ""
     return (f'<tr><td valign="top" style="padding:12px 12px 12px 0;border-bottom:1px solid {h.LINE}">'
             f'<div style="font-size:15px;font-weight:600">{h.e(a["ticker"].lstrip("_"))} {h.e(a["strategy"].replace("_", " "))}</div>'
             f'<div style="margin:2px 0 0 0;font-size:12px;color:{h.MUTED}">{h.e(what)}</div>'

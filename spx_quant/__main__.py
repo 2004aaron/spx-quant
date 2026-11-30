@@ -220,7 +220,7 @@ def cmd_decide(a, params) -> int:
 
 def cmd_reply(a, params) -> int:
     try:
-        r = tp.answer(store.connect(a.db), a.alert_id, a.text, clock.now_utc(), a.ref)
+        r = tp.answer(store.connect(a.db), a.alert_id, a.text, clock.now_utc(), a.ref, a.source)
     except decisions.DecisionError as e:
         print(f"rejected: {e}")
         return 2
@@ -231,7 +231,7 @@ def cmd_reply(a, params) -> int:
     if parsed is None:
         print("rejected: the reply does not start with accepted, declined, modified, closed, filled or not filled; nothing stored")
         return 2
-    return _decide(a, parsed[0], parsed[1], a.text.strip()[:200], "email", a.ref, decisions.parse_price(a.text))
+    return _decide(a, parsed[0], parsed[1], a.text.strip()[:200], a.source, a.ref, decisions.parse_price(a.text))
 
 
 def cmd_tp(a, params) -> int:
@@ -374,7 +374,7 @@ def main(argv: list[str] | None = None) -> int:
     q.add_argument("decision", choices=decisions.DECISIONS)
     q.add_argument("--contracts", type=int, help="size actually taken (required for modified)")
     q.add_argument("--reason", default="")
-    q.add_argument("--source", default="cli", choices=["cli", "email"])
+    q.add_argument("--source", default="cli", choices=["cli", "email", "site"])
     q.add_argument("--ref", help="id of the email reply, so it is never counted twice")
     q.add_argument("--price", type=float, help="per share for the whole order: fill credit, or cost to close")
     q.set_defaults(fn=cmd_decide)
@@ -383,6 +383,7 @@ def main(argv: list[str] | None = None) -> int:
     q.add_argument("alert_id")
     q.add_argument("text", help="the reply's text; its first word is the decision")
     q.add_argument("--ref", help="id of the email reply")
+    q.add_argument("--source", default="email", choices=["email", "site"], help="site: a button tapped in an email")
     q.set_defaults(fn=cmd_reply)
 
     q = sub.add_parser("tp")

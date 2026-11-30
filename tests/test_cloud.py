@@ -99,6 +99,30 @@ class ApiTest(unittest.TestCase):
         r = self.api.handler(e, None)
         return r["statusCode"], (json.loads(r["body"]) if r["headers"]["Content-Type"] == "application/json" else r["body"])
 
+    def act(self, token, **extra):
+        r = self.api.handler({"routeKey": "POST /api/act", "body": json.dumps({"t": token, **extra})}, None)
+        return r["statusCode"], json.loads(r["body"])
+
+    def test_an_email_button_queues_the_answer_once_without_signing_in(self):
+        import boto3
+        from datetime import datetime, timezone
+        from spx_quant import actions
+        boto3.client("s3").create_bucket(Bucket="logs-t", CreateBucketConfiguration={"LocationConstraint": "us-west-2"})
+        boto3.client("ssm").put_parameter(Name="/stormglass/actions/key", Value="k" * 32, Type="SecureString")
+        with mock.patch.dict(os.environ, {"LOG_BUCKET": "logs-t", "ACTION_PARAM": "/stormglass/actions/key", "RUNNER_FUNCTION": "r"}):
+            self.api._key = None
+            now = datetime.now(timezone.utc)
+            took = actions.sign("k" * 32, "me@example.com", "A1", "modified", now)
+            self.assertEqual(self.act(took)[0], 400)                       # how many lots?
+            status, out = self.act(took, contracts=2, price=7.05)
+            self.assertEqual((status, out["text"]), (200, "MODIFIED 2 @ 7.05"))
+            self.act(took, contracts=2, price=7.05)                         # a second tap: same object, recorded once
+            self.assertEqual(self.act(actions.sign("bad" * 11, "me@example.com", "A1", "accepted", now))[0], 400)
+            self.assertEqual(self.act(took, contracts=2, admin=True)[0], 400)
+        got = boto3.client("s3").list_objects_v2(Bucket="logs-t", Prefix="actions/").get("Contents", [])
+        self.assertEqual(len(got), 1)
+        self.assertTrue(got[0]["Key"].startswith("actions/me@example.com/site-"))
+
     def test_page_is_served_with_the_client_id(self):
         status, html = self.call("GET /", email=None)
         self.assertEqual(status, 200)

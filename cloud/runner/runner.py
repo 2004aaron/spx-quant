@@ -10,10 +10,13 @@ shadow trader that takes every new proposal and closes on the exit signal (autop
   13:25   replies, take-profit check and close-out, scan, mark, broker marks, autopilot, daily paper-book email
   check   take-profit check for every user with taken positions (every 30 minutes, 6:30 to 13:15 PT)
   report  weekly report email (Fridays)
+  actions answers tapped on the site (email buttons, spx_quant/actions.py); the site starts this right after a tap
   probe   feed check only: no logs, no email
 
 A lock object (lock/run, conditional put) keeps two runs off the same logs: a scan waits for it, a check skips.
-Each log is loaded, worked on in /tmp and written back; the bucket keeps old versions. With PARALLEL=true
+Every run first records the answers queued under actions/<email>/ (`reply ID TEXT --source site`, the same
+path as an email reply) and deletes them once the log is saved. Each log is loaded, worked on in /tmp and
+written back; the bucket keeps old versions. With PARALLEL=true
 nothing is sent and logs are written under parallel/<date>/<mode>/ instead, for the side-by-side check
 against the old runner (compare.py).
 """
@@ -61,11 +64,12 @@ def params(prefix: str) -> dict:
 
 def secrets() -> None:
     """Mail and tastytrade credentials into the environment the engine reads (notify.py, data/tastytrade.py)."""
-    mail, tasty = params("/stormglass/smtp"), params("/stormglass/tastytrade")
+    mail, tasty, act = params("/stormglass/smtp"), params("/stormglass/tastytrade"), params("/stormglass/actions")
     os.environ.update({"SPX_QUANT_SMTP_HOST": "smtp.gmail.com", "SPX_QUANT_SMTP_PORT": "587",
                        "SPX_QUANT_SMTP_USER": mail.get("user", ""), "SPX_QUANT_SMTP_PASSWORD": mail.get("password", ""),
                        "TASTYTRADE_CLIENT_SECRET": tasty.get("client_secret", ""),
                        "TASTYTRADE_REFRESH_TOKEN": tasty.get("refresh_token", ""),
+                       "STORMGLASS_ACTION_KEY": act.get("key", ""),
                        "SPX_QUANT_HOME": "/tmp/sg", "TASTYTRADE_CACHE_DIR": "/tmp/tastytrade"})
 
 
@@ -158,8 +162,9 @@ class User:
         self.lines += [f"[{self.key}] {x}" for x in str(text).strip().splitlines() if x.strip()]
 
     def sg(self, *args: str) -> str:
+        env = {**os.environ, "STORMGLASS_USER": self.key if self.email else ""}   # the email buttons name this user
         r = subprocess.run([sys.executable, "-m", "spx_quant", "--profile", str(self.profile), "--db", str(self.db), *args],
-                           cwd=ROOT, capture_output=True, text=True, timeout=600)
+                           cwd=ROOT, capture_output=True, text=True, timeout=600, env=env)
         out = (r.stdout + r.stderr).strip()
         self.say(out if not r.returncode else f"{out}\n{args[0]} exited with {r.returncode}")
         return out
@@ -178,16 +183,29 @@ class User:
             self.say(f"{name} failed: {type(e).__name__}: {e}")
 
 
+def queued(key: str) -> list[tuple[str, dict]]:
+    got = s3().list_objects_v2(Bucket=os.environ["LOG_BUCKET"], Prefix=f"actions/{key}/").get("Contents", [])
+    out = [(o["Key"], json.loads(s3().get_object(Bucket=os.environ["LOG_BUCKET"], Key=o["Key"])["Body"].read())) for o in got]
+    return sorted(out, key=lambda x: x[1].get("at", ""))
+
+
 def run(mode: str, parallel: bool) -> dict:
     now = clock.now_utc()
     day, pt = clock.market_date(now).isoformat(), clock.to_local("PT", now)
     work = Path(tempfile.mkdtemp())
     people = [User(n, u, work, parallel) for n, u in enumerate(users())]
+    taps = {u.key: [] if parallel or u.auto else queued(u.key) for u in people}
+    if mode == "actions":
+        people = [u for u in people if taps[u.key]]
     for u in people:
         u.say(load(u.key, u.db))
+        for _, t in taps[u.key]:
+            u.sg("reply", t["alert_id"], t["text"], "--ref", t["ref"], "--source", "site")
     humans = [u for u in people if not u.auto]
     scan = lambda u: u.sg("scan", "--slot", mode, *([] if u.email else ["--no-send"]))
-    if mode == "check":
+    if mode == "actions":
+        pass
+    elif mode == "check":
         for u in humans:
             u.sg("tp", "check")
     elif mode == "report":
@@ -230,6 +248,8 @@ def run(mode: str, parallel: bool) -> dict:
         try:
             u.say(save(u.key, u.db, dest))
             saved[u.key] = dest
+            for k, _ in taps[u.key]:
+                s3().delete_object(Bucket=os.environ["LOG_BUCKET"], Key=k)
         except Exception as e:
             u.say(f"save failed: {type(e).__name__}: {e}")
     lines = [f"engine {os.environ.get('ENGINE_COMMIT', '?')}, mode {mode}, {day} {pt:%H:%M} PT, parallel={parallel}"]
@@ -250,13 +270,13 @@ def handler(event, context):
         r = subprocess.run([sys.executable, "-m", "spx_quant", "probe"], cwd=ROOT, capture_output=True, text=True, timeout=300)
         print(r.stdout + r.stderr)
         return {"mode": mode, "ok": r.returncode == 0, "output": (r.stdout + r.stderr)[-4000:]}
-    if mode not in ("10:30", "13:25", "check", "report"):
+    if mode not in ("10:30", "13:25", "check", "report", "actions"):
         raise ValueError(f"unknown mode {mode}")
     hm = clock.to_local("PT", clock.now_utc()).strftime("%H:%M")
     if mode == "check" and not ("06:30" <= hm <= "13:15" and clock.trading_day(clock.market_date(clock.now_utc()))):
         return {"mode": mode, "skipped": f"outside market hours ({hm} PT)"}
     parallel = os.environ.get("PARALLEL", "").lower() == "true"
-    if not lock(wait=mode != "check"):
+    if not lock(wait=mode != "check"):   # a tap that finds the lock taken waits; the run holding it records it anyway
         print(f"{mode}: another run holds the logs; skipped")
         return {"mode": mode, "skipped": "locked"}
     try:
