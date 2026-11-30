@@ -23,7 +23,8 @@ def dump(db: str, out: str) -> str:
 
 
 def load(src: str, db: str) -> str:
-    text = Path(src).read_text(encoding="utf-8").rstrip("\n")
+    with open(src, encoding="utf-8", newline="") as f:   # byte for byte: a stored \r must stay a \r
+        text = f.read().rstrip("\n")
     body, _, last = text.rpartition("\n")
     body += "\n"
     if not last.startswith("-- sha256 ") or hashlib.sha256(body.encode()).hexdigest() != last.split()[-1]:

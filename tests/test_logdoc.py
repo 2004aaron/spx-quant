@@ -45,6 +45,18 @@ class LogDocTest(unittest.TestCase):
             logdoc.load(str(p), str(self.d / "c.db"))
         self.assertFalse((self.d / "c.db").exists())
 
+    def test_a_carriage_return_inside_a_value_survives(self):
+        import sqlite3
+        db = self.d / "cr.db"
+        c = sqlite3.connect(db)
+        c.execute("CREATE TABLE event (ts TEXT, kind TEXT, detail TEXT)")
+        c.execute("INSERT INTO event VALUES ('t', 'k', 'line one\r\nline two')")
+        c.commit()
+        c.close()
+        logdoc.dump(str(db), str(self.d / "cr.sql"))
+        logdoc.load(str(self.d / "cr.sql"), str(self.d / "cr2.db"))
+        self.assertEqual(sqlite3.connect(self.d / "cr2.db").execute("SELECT detail FROM event").fetchone()[0], "line one\r\nline two")
+
 
 if __name__ == "__main__":
     unittest.main()
