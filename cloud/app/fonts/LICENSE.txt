@@ -1,0 +1,8 @@
+The three font files in this folder are served by the site (GET /fonts/<file>) and are licensed under the
+SIL Open Font License, Version 1.1 (https://openfontlicense.org). Latin subsets, from the Fontsource packages.
+
+fraunces.woff2          Fraunces. Copyright 2020 The Fraunces Project Authors (github.com/undercasetype/Fraunces)
+instrument-sans.woff2   Instrument Sans. Copyright 2022 The Instrument Sans Project Authors (github.com/Instrument/instrument-sans)
+plex-mono.woff2         IBM Plex Mono, Medium. Copyright 2017 IBM Corp.
+
+The fonts may be used, copied, embedded and redistributed with this notice. They may not be sold by themselves.

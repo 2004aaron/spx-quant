@@ -1,6 +1,7 @@
 """Settings site: one Lambda behind an HTTP API serves the page, the profile API and the portfolio.
 
   GET  /                the page (page.html, with the pool's client id and a per-response nonce filled in)
+  GET  /fonts/{file}    the page's three typefaces (fonts/*.woff2), so it loads nothing from a third party
   GET  /api/profile     the signed-in user's settings, or the defaults if none are saved yet
   PUT  /api/profile     validate and save
   GET  /api/portfolio   the signed-in user's positions and totals, read from their log copy in S3
@@ -14,6 +15,7 @@ spx_quant.profile.validate, the same check the command line runs.
 """
 from __future__ import annotations
 
+import base64
 import json
 import os
 import re
@@ -33,6 +35,7 @@ FIELDS = {"net_liq", "margin_type", "bp_cap_pct", "delta_theta_limit", "max_wors
 MAX_BODY = 2048
 EMAIL = re.compile(r"^[a-z0-9._%+\-]{1,64}@[a-z0-9.\-]{1,190}\.[a-z]{2,24}$")
 PAGE = (Path(__file__).parent / "page.html").read_text(encoding="utf-8")
+FONTS = {f.name: base64.b64encode(f.read_bytes()).decode() for f in (Path(__file__).parent / "fonts").glob("*.woff2")}
 SECURITY = {"Strict-Transport-Security": "max-age=63072000; includeSubDomains", "X-Content-Type-Options": "nosniff",
             "X-Frame-Options": "DENY", "Referrer-Policy": "no-referrer", "Cache-Control": "no-store",
             "Permissions-Policy": "camera=(), microphone=(), geolocation=()"}
@@ -55,11 +58,20 @@ def reply(status: int, body, kind: str = "application/json", extra: dict | None 
 def page() -> dict:
     nonce = secrets.token_urlsafe(16)
     region = os.environ["AWS_REGION"]
-    csp = (f"default-src 'none'; script-src 'nonce-{nonce}'; style-src 'nonce-{nonce}'; img-src 'self' data:; "
+    csp = (f"default-src 'none'; script-src 'nonce-{nonce}'; style-src 'nonce-{nonce}'; img-src 'self' data:; font-src 'self'; "
            f"connect-src 'self' https://cognito-idp.{region}.amazonaws.com; form-action 'none'; "
            f"frame-ancestors 'none'; base-uri 'none'")
     html = PAGE.replace("__CLIENT_ID__", os.environ["CLIENT_ID"]).replace("__REGION__", region).replace("__NONCE__", nonce)
     return reply(200, html, "text/html; charset=utf-8", {"Content-Security-Policy": csp})
+
+
+def font(name: str) -> dict:
+    """One of the bundled font files by exact name; anything else is a 404. They never change, so browsers keep them."""
+    body = FONTS.get(name)
+    if body is None:
+        return reply(404, {"error": "not found"})
+    return {"statusCode": 200, "isBase64Encoded": True, "body": body,
+            "headers": {**SECURITY, "Content-Type": "font/woff2", "Cache-Control": "public, max-age=31536000, immutable"}}
 
 
 def plain(item: dict) -> dict:
@@ -122,7 +134,7 @@ def log(email: str, tmp: str):
 
 
 def position(p: digest.Position) -> dict:
-    return {"id": p.alert["alert_id"], "name": p.name, "strikes": p.strikes, "lots": p.lots, "entered": p.entered,
+    return {"id": p.alert["alert_id"], "name": p.name, "title": p.title, "strikes": p.strikes, "lots": p.lots, "entered": p.entered,
             "expires": p.expires, "dte": p.dte, "credit": p.credit, "pnl": p.pnl, "pct": p.pct, "marked": p.marked,
             "worst": p.worst, "bp": p.bp, "away": p.away, "at_target": p.at_target, "closed": p.closed, "how": p.how}
 
@@ -196,6 +208,8 @@ def handler(event, context):
     route = event.get("routeKey", "")
     if route == "GET /":
         return page()
+    if route == "GET /fonts/{file}":
+        return font((event.get("pathParameters") or {}).get("file", ""))
     if route == "POST /api/act":
         raw = event.get("body") or "{}"
         return reply(413, {"error": "request too large"}) if len(raw) > MAX_BODY else act(raw)

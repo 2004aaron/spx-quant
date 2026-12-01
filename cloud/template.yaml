@@ -147,6 +147,9 @@ Resources:
         Page:
           Type: HttpApi
           Properties: {ApiId: !Ref SiteApi, Method: GET, Path: /}
+        Font:   # the page's typefaces, served from here so the page calls no third party
+          Type: HttpApi
+          Properties: {ApiId: !Ref SiteApi, Method: GET, Path: "/fonts/{file}"}
         GetProfile:
           Type: HttpApi
           Properties: {ApiId: !Ref SiteApi, Method: GET, Path: /api/profile, Auth: {Authorizer: Cognito}}

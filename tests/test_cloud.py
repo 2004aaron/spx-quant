@@ -45,6 +45,21 @@ class CodeTest(unittest.TestCase):
         self.sent = []
         self.send = lambda to, code: self.sent.append((to, code))
 
+    def test_the_code_email_is_a_card_with_the_code_and_a_plain_text_twin(self):
+        subject, text, html = auth.code_message("482913")
+        self.assertEqual(subject, "StormGlass sign-in code: 482913")
+        for body in (text, html):
+            self.assertIn("482913", body)
+            self.assertIn("10 minutes", body)
+        self.assertIn("STORMGLASS", html)
+        for banned in ("<style", "class=", "<script", "__CODE__"):
+            self.assertNotIn(banned, html)
+        with mock.patch.object(auth, "smtp_creds", return_value={"user": "bot@example.com", "password": "x"}), \
+                mock.patch.object(auth.smtplib, "SMTP") as smtp:
+            auth.send_code("me@example.com", "482913")
+        msg = smtp.return_value.__enter__.return_value.send_message.call_args[0][0]
+        self.assertEqual([part.get_content_type() for part in msg.iter_parts()], ["text/plain", "text/html"])
+
     def create(self, session):
         e = ev("CreateAuthChallenge_Authentication", session=session, userAttributes={"email": "me@example.com"})
         return auth.create(e, self.send)["response"]
@@ -129,6 +144,36 @@ class ApiTest(unittest.TestCase):
         self.assertIn('"abc123"', html)
         self.assertNotIn("__CLIENT_ID__", html)
 
+    def test_fonts_come_from_the_site_and_nothing_else_is_reachable_there(self):
+        import base64
+        ask = lambda name: self.api.handler({"routeKey": "GET /fonts/{file}", "pathParameters": {"file": name}}, None)
+        r = ask("fraunces.woff2")
+        self.assertEqual((r["statusCode"], r["isBase64Encoded"], r["headers"]["Content-Type"]), (200, True, "font/woff2"))
+        self.assertEqual(base64.b64decode(r["body"])[:4], b"wOF2")
+        self.assertIn("immutable", r["headers"]["Cache-Control"])
+        self.assertEqual(r["headers"]["X-Content-Type-Options"], "nosniff")
+        for name in ("api.py", "../api.py", "LICENSE.txt", "", "fraunces.woff2/../../api.py"):
+            self.assertEqual(ask(name)["statusCode"], 404)
+        self.assertEqual(self.api.handler({"routeKey": "GET /fonts/{file}"}, None)["statusCode"], 404)
+
+    def test_page_loads_nothing_from_a_third_party_and_has_no_inline_styles(self):
+        r = self.api.handler({"routeKey": "GET /"}, None)
+        csp, html = r["headers"]["Content-Security-Policy"], r["body"]
+        self.assertIn("font-src 'self'", csp)
+        self.assertIn("default-src 'none'", csp)
+        for banned in ("fonts.googleapis", "fonts.gstatic", "cdn.", " style=", "onclick=", "innerHTML", "eval("):
+            self.assertNotIn(banned, html)
+        for name in re.findall(r"url\(/fonts/([\w.-]+)\)", html):   # every font the page asks for is one the site serves
+            self.assertIn(name, self.api.FONTS)
+        self.assertEqual(len(self.api.FONTS), 3)
+
+    def test_number_fields_take_any_amount(self):
+        # min="1" with step="1000" made the browser refuse 150000 ("nearest valid values are 149001 and 150001")
+        html = self.api.handler({"routeKey": "GET /"}, None)["body"]
+        field = re.search(r'<input id="net_liq"[^>]*>', html)[0]
+        self.assertIn('step="any"', field)
+        self.assertNotIn('step="1000"', html)
+
     def test_new_user_sees_defaults_then_saves(self):
         status, p = self.call("GET /api/profile")
         self.assertEqual((status, p["saved"], p["email"], p["bp_cap_pct"]), (200, False, "me@example.com", 0.08))
@@ -198,6 +243,7 @@ class ApiTest(unittest.TestCase):
             status, pf = self.call("GET /api/portfolio", query={"book": "paper"})
         self.assertEqual((status, asked), (200, ["me@example.com"]))
         self.assertEqual((pf["ready"], pf["totals"]["open"], pf["open"][0]["id"]), (True, 1, a["alert_id"]))
+        self.assertEqual(pf["open"][0]["title"], "XSP strangle")   # named the way the emails name it
         self.assertEqual(self.call("GET /api/portfolio", query={"book": "../x"})[0], 400)
 
     def test_no_log_yet(self):
