@@ -11,8 +11,9 @@ shadow trader that takes every new proposal and closes on the exit signal (autop
   check   take-profit check for every user with taken positions (every 30 minutes, 6:30 to 13:15 PT)
   report  weekly report email (Fridays)
   actions answers tapped on the site (email buttons, spx_quant/actions.py); the site starts this right after a tap
-  samples test emails to the pilot, subjects marked [TEST]: a proposal and a take-profit question from the recorded
-          Sep 28 session, the Monday outlook and the Friday close from a copy of the real log; nothing is saved
+  samples test emails to the pilot, subjects marked [TEST]: the morning proposal and the end-of-day scan with the
+          take-profit question from the recorded Sep 28 session; the Monday outlook, the Friday close, the daily
+          P/L and the weekly report from a copy of the real log; nothing is saved
   probe   feed check only: no logs, no email
 
 A lock object (lock/run, conditional put) keeps two runs off the same logs: a scan waits for it, a check skips.
@@ -212,12 +213,13 @@ def run(mode: str, parallel: bool) -> dict:
             u.sg("tp", "check")
     elif mode == "report":
         for u in humans:
-            out = work / f"{u.key}-report.txt"
-            u.sg("report", "--out", str(out))
+            out, card = work / f"{u.key}-report.txt", work / f"{u.key}-report.html"
+            u.sg("report", "--out", str(out), "--html", str(card))
             if u.email and out.exists():
                 from spx_quant.notify import EmailChannel
+                html = card.read_text(encoding="utf-8") if card.exists() else None
                 u.step("report", lambda: EmailChannel(u.email).send(f"[StormGlass] Weekly report, week ending {day}",
-                                                                    out.read_text(encoding="utf-8")) or "report emailed")
+                                                                    out.read_text(encoding="utf-8"), html) or "report emailed")
     else:
         todo = [u for u in people if not u.logged(day, mode)]
         for u in set(people) - set(todo):
@@ -269,38 +271,53 @@ SESSION = ROOT / "sample-session.json.gz"   # tests/data/cboe-2026-09-28-close.j
 
 
 def samples() -> dict:
+    """Six [TEST] emails, each built by the code that builds the real one."""
     from datetime import timedelta
-    from spx_quant import decisions, digest, notify, takeprofit as tp
+    from spx_quant import decisions, digest, notify, params as prm, takeprofit as tp
     u = next(x for x in users() if x["email"])
     work = Path(tempfile.mkdtemp())
     real, fake = User(0, u, work, False), User(1, u, work, False)
     os.environ["STORMGLASS_USER"] = real.key   # the buttons in what this process builds name the pilot
     mail, sent = notify.EmailChannel(real.email), []
-    fake.sg("scan", "--slot", "13:25", "--replay", str(SESSION), "--now", "2026-09-28T20:25:00+00:00", "--no-send")
+
+    def post(subject, text, html):
+        mail.send(f"[TEST] {subject}", text, html)
+        sent.append(subject)
+
+    # 1. the morning proposal, then 2. the end-of-day scan with the take-profit question on top: the first
+    # proposal is accepted and its limit touched before the second scan runs
+    replay = ("--replay", str(SESSION), "--no-send")
+    fake.sg("scan", "--slot", "13:25", "--now", "2026-09-28T20:25:00+00:00", *replay)
     conn = store.connect(fake.db)
-    a = conn.execute("SELECT alert_id, subject, text, html FROM alert WHERE kind = 'proposal' LIMIT 1").fetchone()
-    mail.send(f"[TEST] {a[1]}", a[2], a[3])
-    sent.append(a[1])
-    now = clock.now_utc()
-    decisions.record(conn, a[0], "accepted", now, "sample", source="cli", ref="sample")
-    al = store.get_alert(conn, a[0])
-    lim = tp.limit_price(al, decisions.fill_price(conn, a[0]))
-    hit = now + timedelta(seconds=1)
-    store.insert(conn, "tp_check", alert_id=a[0], market_date=clock.market_date(hit).isoformat(), ts=hit, quote_ts=hit,
+    a = store.rows(conn, "SELECT alert_id, created_ts, subject, text, html FROM alert WHERE kind = 'proposal' ORDER BY id LIMIT 1")[0]
+    post(a["subject"], a["text"], a["html"])
+    at = clock.parse_utc(a["created_ts"])
+    decisions.record(conn, a["alert_id"], "accepted", at, "sample", source="cli", ref="sample")
+    lim = tp.limit_price(store.get_alert(conn, a["alert_id"]), decisions.fill_price(conn, a["alert_id"]))
+    store.insert(conn, "tp_check", alert_id=a["alert_id"], market_date=clock.market_date(at).isoformat(), ts=at, quote_ts=at,
                  cost=round(lim - 0.10, 2), limit_price=lim, hit=1)
     conn.commit()
-    time.sleep(2)
-    messages = [digest.eod(conn, clock.market_date(clock.now_utc()), reply_to=os.environ["SPX_QUANT_SMTP_USER"])]
     conn.close()
+    fake.sg("scan", "--slot", "13:25", "--now", "2026-09-28T20:35:00+00:00", *replay)
+    conn = store.connect(fake.db)
+    b = store.rows(conn, "SELECT subject, text, html FROM alert ORDER BY id DESC LIMIT 1")[0]
+    conn.close()
+    post(b["subject"], b["text"], b["html"])
+
+    # 3 to 6. the Monday outlook, the Friday close, the daily P/L and the weekly report, from a copy of the real log
     real.say(load(real.key, real.db))
     conn, today = store.connect(real.db), clock.market_date(clock.now_utc())
     friday = today - timedelta(days=(today.weekday() - 4) % 7)
-    messages += [digest.monday(conn, today, "paper"), digest.build("friday", conn, friday, "paper")]
+    messages = [digest.monday(conn, today, "paper"), digest.build("friday", conn, friday, "paper")]
+    last = conn.execute("SELECT MAX(market_date) FROM mark").fetchone()[0]
+    if last:
+        from datetime import date
+        messages.append(daily.body(conn, date.fromisoformat(last)))
+    messages.append(digest.weekly(conn, prm.load_params(), friday))
     conn.close()
     for m in messages:
         if m:
-            mail.send(f"[TEST] {m[0]}", m[1], m[2])
-            sent.append(m[0])
+            post(*m)
     print("\n".join(real.lines + fake.lines + [f"sent: {x}" for x in sent]))
     return {"mode": "samples", "to": real.key, "sent": sent}
 

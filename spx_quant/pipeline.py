@@ -118,14 +118,14 @@ def scan(conn, source, profile: Profile, params: Params, slot: str | None = None
         from .digest import fill_question
         touches = takeprofit.pending(conn, started)
         if touches:
-            lines, top = fill_question(touches, htmlmail.reply_address())
+            lines, top = fill_question(touches, htmlmail.reply_address(), closing=True)
             first, _, rest = text.partition("\n")
             text = "\n".join([first, "", "TAKE-PROFIT: DID IT FILL?", *lines, rest.lstrip("\n")])
             n = len(touches)
             subject = subject.replace("] ", f"] {n} take-profit{'s' * (n != 1)} to confirm · ", 1)
             top = [htmlmail.Raw(f'<div style="font-size:20px;line-height:26px;font-weight:700">Did your take-profit fill?</div>'
                                 f'<div style="margin:4px 0 0 0;font-size:14px;color:{htmlmail.MUTED}">Tap the answer that matches '
-                                f'your broker. Today\'s proposal is below.</div>')] + top
+                                f'your broker.</div>')] + top
     try:
         html = htmlmail.alert_html(res, aid, created, prev if brief else None, top=top)
     except Exception as e:   # the plain text is the record; a layout bug must not cost the scan

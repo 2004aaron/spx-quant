@@ -110,7 +110,7 @@ class RunnerTest(unittest.TestCase):
             self.r.handler({"mode": "10:30"}, None)
         self.assertEqual(self.keys("actions/"), ["actions/a@example.com/site-1.json"])
 
-    def test_samples_email_four_test_messages_whose_buttons_open_the_site(self):
+    def test_samples_are_built_like_the_real_emails_and_their_buttons_open_the_site(self):
         import boto3
         boto3.client("ssm").put_parameter(Name="/stormglass/actions/key", Value="k" * 32, Type="SecureString")
         sent = []
@@ -123,12 +123,15 @@ class RunnerTest(unittest.TestCase):
                 sent.append((self.to, subject, html or ""))
         with mock.patch("spx_quant.notify.EmailChannel", Mail), mock.patch.dict(os.environ, {"STORMGLASS_SITE_URL": "https://site.example/"}):
             out = self.r.handler({"mode": "samples"}, None)
-        self.assertEqual(len(sent), 4)
-        self.assertTrue(all(to == "a@example.com" and subject.startswith("[TEST] ") for to, subject, _ in sent))
+        self.assertEqual(len(sent), 5)   # this log has no marks yet, so no daily P/L
+        self.assertTrue(all(to == "a@example.com" and subject.startswith("[TEST] ") and html for to, subject, html in sent))
         self.assertIn("https://site.example/?act=", sent[0][2])   # the proposal
-        self.assertIn("It filled", sent[1][2])
-        self.assertIn("https://site.example/?act=", sent[1][2])   # the take-profit question
+        self.assertIn("1 take-profit to confirm", sent[1][1])     # the end-of-day scan, as the 13:25 run sends it
+        for s in ("It filled", "Not filled", "Today&#x27;s proposal", "I took it", "https://site.example/?act="):
+            self.assertIn(s, sent[1][2])
         self.assertNotIn("mailto:", sent[0][2] + sent[1][2])
+        self.assertEqual([subject.split("] ", 2)[-1].split(" 20")[0] for _, subject, _ in sent[2:]],
+                         ["Monday outlook", "Friday close", "Weekly report, week ending"])
         self.assertEqual(out["to"], "a@example.com")
         self.assertEqual(self.keys("logs/"), ["logs/a@example.com.sql"])   # nothing saved
 

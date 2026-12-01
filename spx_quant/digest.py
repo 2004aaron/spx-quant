@@ -150,11 +150,13 @@ def _progress(p: Position) -> str:
             + "</tr></table>")
 
 
-def _item(p: Position, risk: bool) -> str:
-    """One position as a row: name and plain details on the left, the number that matters on the right."""
+def _item(p: Position, risk: bool, worst: bool = False) -> str:
+    """One position as a row: name and plain details on the left, the number that matters on the right.
+    `worst` adds the stated worst case to the details (the one-list Monday outlook)."""
     tag = (" " + h.pill("AT\u00a0TARGET", h.GREEN)) * p.at_target
     cushion = f" · {p.away:.1%} cushion" if p.away is not None else ""
-    detail = f"{p.strikes} · {p.lots} lot{'s' * (p.lots != 1)} · entered {_day(p.entered)}"
+    detail = f"{p.strikes} · {p.lots} lot{'s' * (p.lots != 1)} · " + (
+        f"worst case {_money(p.worst)}" if worst and p.worst is not None else f"entered {_day(p.entered)}")
     when = f"Expires {_day(p.expires)} ({p.dte}d){cushion}"
     if risk:
         big, sub = h.money(p.worst), f"uses ${p.bp:,.0f}"
@@ -171,9 +173,9 @@ def _item(p: Position, risk: bool) -> str:
             + ("" if risk else _progress(p)) + "</td></tr>")
 
 
-def _list(rows: list[Position], risk: bool) -> h.Raw:
+def _list(rows: list[Position], risk: bool, worst: bool = False) -> h.Raw:
     return h.Raw('<table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse">'
-                 + "".join(_item(p, risk) for p in rows) + "</table>")
+                 + "".join(_item(p, risk, worst) for p in rows) + "</table>")
 
 
 def _tables(pos: list[Position]) -> list[tuple[str, list[str], list[Position], bool]]:
@@ -211,8 +213,15 @@ def monday(conn, asof: date, kind: str = "taken") -> tuple[str, str, str]:
                               ("Worst case", h.money(worst), "all positions, stress test")]))
         for name, head, rows, risk in _tables(pos):
             text += ["", name.upper()] + _cols([["Position", "Strikes", "Entered", "Lots"] + head] + [_row(p, risk) for p in rows])
-            parts += [h.section(("Biggest downside" if risk else "Expiring soonest") + name[name.find(" ("):] * (" (" in name)),
-                      _list(rows, risk)]
+            if n > TOP:   # two top-ten lists only when they can differ; a small book would show every row twice
+                parts += [h.section(("Biggest downside" if risk else "Expiring soonest") + name[name.find(" ("):] * (" (" in name)),
+                          _list(rows, risk)]
+        if n <= TOP:
+            parts += [h.section("Open positions, soonest expiry first"),
+                      _list(sorted(pos, key=lambda p: (p.expires, p.entered)), False, worst=True)]
+            risky = min((p for p in pos if p.worst is not None), key=lambda p: p.worst, default=None)
+            if risky and n > 1:
+                parts.append(h.small(f"Most at risk: {risky.title} {risky.strikes}, worst case {_money(risky.worst)}."))
     text += ["", MARKS_NOTE, h.DISCLAIMER]
     d = f"{asof:%a %b} {asof.day}, {asof.year}"
     sub = (f"{_money(pnl, True)} unrealized  ·  {soon} expiring this week  ·  {BOOK_NAME[kind]}" if n
@@ -233,8 +242,9 @@ def _clock(ts: str) -> str:
     return f"{t:%I:%M %p}".lstrip("0") + " PT"
 
 
-def _ask(t: tp.Touch, reply_to: str | None) -> str:
+def _ask(t: tp.Touch, reply_to: str | None, rule: bool = True) -> str:
     """One touched position: what happened on the left, what a fill made on the right, then the two answers."""
+    line = f"border-bottom:1px solid {h.LINE}" if rule else ""
     a, low = t.alert, t.low
     when = _day(low["market_date"]) + ", " if not t.today else ""
     what = f"Limit ${t.limit:.2f} · reached ${low['cost']:.2f} at {when}{_clock(low['quote_ts'] or low['ts'])}"
@@ -244,22 +254,23 @@ def _ask(t: tp.Touch, reply_to: str | None) -> str:
         detail += f" · logged as filled {_day(t.presume_on().isoformat())} if no answer"
     row = h.answers(t.aid, [("It filled", "filled", True), ("Not filled", "not_filled", False)], reply_to)
     buttons = f'<table cellpadding="0" cellspacing="0" style="margin:10px 0 0 0"><tr>{row}</tr></table>' if row else ""
-    return (f'<tr><td valign="top" style="padding:12px 12px 12px 0;border-bottom:1px solid {h.LINE}">'
+    return (f'<tr><td valign="top" style="padding:12px 12px 12px 0;{line}">'
             f'<div style="font-size:15px;font-weight:600">{h.e(a["ticker"].lstrip("_"))} {h.e(a["strategy"].replace("_", " "))}</div>'
             f'<div style="margin:2px 0 0 0;font-size:12px;color:{h.MUTED}">{h.e(what)}</div>'
             f'<div style="font-size:12px;color:{h.MUTED}">{h.e(detail)}</div>{buttons}</td>'
-            f'<td align="right" valign="top" width="34%" style="padding:12px 0;border-bottom:1px solid {h.LINE}">'
+            f'<td align="right" valign="top" width="34%" style="padding:12px 0;{line}">'
             f'<div style="font-size:16px;font-weight:700;color:{h.GREEN}">{h.e(_money(t.profit, True))}</div>'
             f'<div style="font-size:11px;color:{h.MUTED}">if it filled</div></td></tr>')
 
 
-def fill_question(touches: list[tp.Touch], reply_to: str | None) -> tuple[list[str], list]:
-    """The take-profit question, as plain-text lines and HTML parts: touched today first, then older unanswered ones."""
+def fill_question(touches: list[tp.Touch], reply_to: str | None, closing: bool = False) -> tuple[list[str], list]:
+    """The take-profit question, as plain-text lines and HTML parts: touched today first, then older unanswered ones.
+    `closing`: a section break follows, so the last row carries no rule of its own."""
     text, parts = [], []
-    for name, rows in (("Hit your take-profit today", [t for t in touches if t.today]),
-                       ("Still waiting on your answer", [t for t in touches if not t.today])):
-        if not rows:
-            continue
+    groups = [(name, rows) for name, rows in (("Hit your take-profit today", [t for t in touches if t.today]),
+                                              ("Still waiting on your answer", [t for t in touches if not t.today])) if rows]
+    for name, rows in groups:
+        end = closing and rows is groups[-1][1]
         text += [name.upper()]
         for t in rows:
             text.append(f"  {t.aid}  {t.alert['ticker'].lstrip('_')} {t.alert['strategy'].replace('_', ' ')} x{t.lots}  "
@@ -267,7 +278,7 @@ def fill_question(touches: list[tp.Touch], reply_to: str | None) -> tuple[list[s
                         f"{_money(t.profit, True)} if filled")
         text += ["  Reply FILLED or NOT FILLED to [StormGlass ID]. No answer in 3 trading days logs it as filled.", ""]
         parts += [h.section(name), h.Raw('<table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse">'
-                                         + "".join(_ask(t, reply_to) for t in rows) + "</table>")]
+                                         + "".join(_ask(t, reply_to, not (end and t is rows[-1])) for t in rows) + "</table>")]
     return text, parts
 
 
@@ -370,6 +381,69 @@ def friday(conn, asof: date, kind: str = "taken") -> tuple[str, str, str]:
                   [BOOK_NOTE[kind], "P/L is realized at the close price: the take-profit limit for a filled order, the closing mark otherwise.",
                    h.DISCLAIMER], preheader=subject.split(": ", 1)[-1])
     return subject, "\n".join(text) + "\n", html
+
+
+def _waiting(p, reply_to: str | None) -> str:
+    """One proposal with no answer yet: what it was, then the buttons that record the answer."""
+    a = p.alert
+    d = date.fromisoformat(p.entered)
+    strikes = "/".join(f"{l['strike']:g}{l['right']}" for l in sorted(a["legs"], key=lambda l: l["strike"]))
+    row = h.answers(p.alert_id, [("I took it", "accepted", True), ("I passed", "declined", False), ("Took fewer", "modified", False)],
+                    reply_to)
+    buttons = f'<table cellpadding="0" cellspacing="0" style="margin:10px 0 0 0"><tr>{row}</tr></table>' if row else ""
+    return (f'<tr><td valign="top" style="padding:12px 0;border-bottom:1px solid {h.LINE}">'
+            f'<div style="font-size:15px;font-weight:600">{h.e(a["ticker"].lstrip("_"))} {h.e(a["strategy"].replace("_", " "))}</div>'
+            f'<div style="margin:2px 0 0 0;font-size:12px;color:{h.MUTED}">{h.e(strikes)} · {p.contracts} lot{"s" * (p.contracts != 1)}'
+            f' · proposed {d:%a} {_day(p.entered)} · collects {h.e(_money(p.credit))}</div>{buttons}</td></tr>')
+
+
+WAITING_TOP = 5
+
+
+def weekly(conn, params, end: date, days: int = 7, reply_to: str | None = None) -> tuple[str, str, str]:
+    """(subject, plain text, HTML) of the weekly report. The text is report.weekly, the full record; the card
+    carries what a reader acts on: the two books, the proposals still waiting for an answer, and anything that failed."""
+    from . import report
+    f = report.facts(conn, params, end, days)
+    text = report.weekly(conn, params, end, days)
+    d = f"{end:%a %b} {end.day}"
+    subject = f"[StormGlass] Weekly report, week ending {end.isoformat()}"
+    scans = (f"{f.scans} scan{'s' * (f.scans != 1)}  ·  {f.proposals} proposal{'s' * (f.proposals != 1)}  ·  "
+             f"{f.stand_downs} stand-down{'s' * (f.stand_downs != 1)}  ·  {f.no_advice} no advice")
+    hits = sum(p.hit for p in f.marked)
+    parts: list = [h.tiles([("Every proposal", h.money(f.adv_pnl, True), f"{len(f.advisor)} position{'s' * (len(f.advisor) != 1)}, held in full"),
+                            ("Trades you took", h.money(f.my_pnl, True), f"{len(f.mine)} position{'s' * (len(f.mine) != 1)}"),
+                            ("Hit worst case", f"{hits} of {len(f.marked)}", "positions, at any daily mark")])]
+    reply_to = reply_to if reply_to is not None else h.reply_address()
+    if f.missing:
+        rows = [p for p in f.advisor if p.alert_id in f.missing]
+        more = len(rows) - WAITING_TOP
+        parts += [h.section(f"Waiting on your answer ({len(rows)})"),
+                  h.Raw('<table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse">'
+                        + "".join(_waiting(p, reply_to) for p in rows[:WAITING_TOP]) + "</table>")]
+        if more > 0:
+            parts.append(h.small(f"And {more} more from this week. The plain-text version of this email lists them all."))
+    closest = max((p for p in f.marked if p.reached is not None), key=lambda p: p.reached, default=None)
+    if closest is not None and closest.reached > 0:
+        a = closest.alert
+        parts.append(h.small(f"Closest call: {a['ticker'].lstrip('_')} {a['strategy'].replace('_', ' ')} came within "
+                             f"{closest.reached:.0%} of its stated worst case ({_money(closest.worst_mark)} against {_money(closest.predicted)})."))
+    parts.append(h.section("Did anything go wrong?"))
+    if f.failures:
+        shown = [f"{kind.capitalize()}, {ts}" + ("" if kind == "missed scan" else f": {why}") for ts, kind, why in f.failures[:WAITING_TOP]]
+        parts.append(h.bullets(shown))
+        if len(f.failures) > WAITING_TOP:
+            parts.append(h.small(f"And {len(f.failures) - WAITING_TOP} more. The plain-text version of this email lists every one."))
+    else:
+        parts.append(h.note(f"No. All {f.scheduled} scheduled scans ran and every alert was delivered."))
+    html = h.page("WEEKLY REPORT", h.BLUE, f"report-{end.isoformat()}", f"Week ending {d}", scans, parts,
+                  [f"Window: {f.start.isoformat()} to {end.isoformat()}. Built only from the log, so the same log gives the same report.",
+                   "Every proposal: each one followed in full and held, marked at the close. Trades you took: scaled to your lots.",
+                   "Position-by-position tables are in the plain-text version of this email.", h.DISCLAIMER],
+                  preheader=f"Every proposal {_money(f.adv_pnl, True)}, yours {_money(f.my_pnl, True)}"
+                            + (f", {len(f.missing)} waiting on your answer" if f.missing else ""),
+                  answers=bool(f.missing))
+    return subject, text, html
 
 
 def build(which: str, conn, asof: date, kind: str = "taken") -> tuple[str, str, str] | None:

@@ -11,9 +11,7 @@ from __future__ import annotations
 
 from datetime import date
 
-from spx_quant import store, report
-
-START = date(2026, 10, 8)
+from spx_quant import digest, htmlmail as h, report, store
 
 
 def book(conn, d: date):
@@ -33,7 +31,34 @@ def book(conn, d: date):
     return rows, realized, unrealized, wins, losses
 
 
-def body(conn, d: date) -> tuple[str, str]:
+def card(conn, d: date, subject: str, first: str, total: float, change: float, real: float, unreal: float,
+         wins: int, losses: int) -> str:
+    """The same day as a card: today's change as the headline, then what closed today and what is still open."""
+    pos = digest.book(conn, d, "paper")
+    today = [p for p in pos if p.closed == d.isoformat()]
+    live = sorted((p for p in pos if not p.closed), key=lambda p: -(p.pct if p.pct is not None else -9))
+    signed = lambda v: digest._money(v, True) if round(v) else "$0"
+    parts: list = [h.tiles([("Total P/L", h.money(total, True), f"since {digest._day(first)}"),
+                            ("Realized", h.money(real, True), f"{wins} win{'s' * (wins != 1)}, {losses} loss{'es' * (losses != 1)}"),
+                            ("Unrealized", h.money(unreal, True), f"{len(live)} open position{'s' * (len(live) != 1)}")])]
+    if today:
+        parts += [h.section("Closed today"),
+                  h.Raw('<table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse">'
+                        + "".join(digest._closed(p) for p in today) + "</table>")]
+    if live:
+        more = len(live) > digest.TOP
+        parts += [h.section(f"Open positions ({digest.TOP} closest to target of {len(live)})" if more else "Open positions, closest to target first"),
+                  digest._list(live[:digest.TOP], False)]
+    elif not today:
+        parts.append(h.note("Nothing open in the paper book yet."))
+    day = f"{d:%a %b} {d.day}, {d.year}"
+    return h.page("DAILY P/L", h.GREEN if change > 0 else h.BLUE, f"daily-{d.isoformat()}", f"{signed(change)} today",
+                  f"Paper book total {signed(total)}  ·  {day}", parts,
+                  [digest.BOOK_NOTE["paper"], digest.HTML_NOTE, h.DISCLAIMER], preheader=subject.split(": ", 1)[-1])
+
+
+def body(conn, d: date) -> tuple[str, str, str]:
+    """(subject, plain text, HTML) for market date `d`."""
     dates = [r[0] for r in conn.execute("SELECT DISTINCT market_date FROM mark WHERE market_date <= ? ORDER BY 1",
                                         (d.isoformat(),))]
     rows, real, unreal, wins, losses = book(conn, d)
@@ -43,9 +68,10 @@ def body(conn, d: date) -> tuple[str, str]:
     credit = sum(p.credit for p, _, s in rows if s == "open")
     m = lambda v: f"-${-v:,.0f}" if v < 0 else f"${v:,.0f}"
     open_n = sum(s == "open" for _, _, s in rows)
+    first = dates[0] if dates else d.isoformat()
     lines = [
-        f"STORMGLASS | PAPER BOOK | {d.isoformat()} | trading day {len(dates)} since {START.isoformat()}",
-        "Every proposal taken in full on the $150,000 profile, closed at the 50% profit target.",
+        f"STORMGLASS | PAPER BOOK | {d.isoformat()} | trading day {len(dates)} since {first}",
+        "Every proposal taken in full, closed at the 50% profit target.",
         "",
         f"  Total P/L      {m(total)}   (today {'+' if change >= 0 else ''}{m(change)})",
         f"  Realized       {m(real)}   ({wins} win{'s' * (wins != 1)}, {losses} loss{'es' * (losses != 1)})",
@@ -58,7 +84,8 @@ def body(conn, d: date) -> tuple[str, str]:
         s = f"{p.alert['strategy'].replace('_', ' ')} {p.alert['ticker'].lstrip('_')}"
         lines.append(f"  {p.alert_id:<24} {s:<14} {p.contracts:>4} {m(p.credit):>8} {m(pnl):>7}  {status}")
     lines += ["", "Paper P/L from the engine's closing mid marks, not money earned. No orders are placed."]
-    return f"[StormGlass] Paper book {d.isoformat()}: {m(total)} (today {'+' if change >= 0 else ''}{m(change)})", "\n".join(lines)
+    subject = f"[StormGlass] Paper book {d.isoformat()}: {m(total)} (today {'+' if change >= 0 else ''}{m(change)})"
+    return subject, "\n".join(lines), card(conn, d, subject, first, total, change, real, unreal, wins, losses)
 
 
 def main(db: str, to: str, dry: bool) -> str:
@@ -68,11 +95,11 @@ def main(db: str, to: str, dry: bool) -> str:
         return "daily P/L: no marks yet"
     if not dry and conn.execute("SELECT 1 FROM event WHERE kind = 'daily_pl' AND detail = ?", (last,)).fetchone():
         return f"daily P/L for {last} already sent"
-    subject, text = body(conn, date.fromisoformat(last))
+    subject, text, html = body(conn, date.fromisoformat(last))
     if dry:
         return subject + "\n\n" + text
     from spx_quant.notify import EmailChannel
-    EmailChannel(to).send(subject, text)
+    EmailChannel(to).send(subject, text, html)
     conn.execute("INSERT INTO event (ts, kind, detail) VALUES (datetime('now'), 'daily_pl', ?)", (last,))
     conn.commit()
     conn.close()

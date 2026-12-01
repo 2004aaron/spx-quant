@@ -107,7 +107,13 @@ def callout(text) -> Raw:
                f'font-size:13px;line-height:19px">{e(text)}</div>')
 
 
-def button(url: str, label: str = "Open StormGlass") -> Raw:
+def button(url: str, label: str = "Open StormGlass", quiet: bool = False) -> Raw:
+    """The link to the site. Solid when it is the email's only action; a plain link under answer buttons,
+    so an email never shows two primary actions."""
+    if quiet:
+        return Raw(f'<p style="margin:18px 0 0 0;font-size:13px"><a href="{escape(url)}" target="_blank" '
+                   f'style="color:{NAVY};font-weight:600;text-decoration:underline">{e(label)}</a>'
+                   f'<span style="color:{MUTED}">&nbsp; your portfolio and settings</span></p>')
     return Raw(f'<table role="presentation" cellpadding="0" cellspacing="0" style="margin:22px 0 0 0"><tr>'
                f'<td bgcolor="{NAVY}" style="border-radius:6px"><a href="{escape(url)}" target="_blank" '
                f'style="display:inline-block;padding:11px 22px;font-size:14px;font-weight:600;color:#ffffff;'
@@ -115,14 +121,16 @@ def button(url: str, label: str = "Open StormGlass") -> Raw:
 
 
 def page(badge: str, colour: str, ref: str, title: str, sub: str, parts: list, footer: list[str], preheader: str = "",
-         top: list = ()) -> str:
+         top: list = (), answers: bool = False, below: str = "Today's scan") -> str:
     """The card every email shares: navy band, headline, body, small print. `preheader` is the inbox preview line;
-    `top` goes above the headline, set off by a rule (the end-of-day take-profit question)."""
-    lead = ("".join(e(x) for x in top) + f'<div style="height:24px;border-bottom:2px solid {LINE};margin:0 0 22px 0"></div>') if top else ""
+    `top` goes above the headline (the end-of-day take-profit question) and `below` labels what follows it;
+    `answers` says the body already has answer buttons, so the site link stays a plain link."""
+    lead = ("".join(e(x) for x in top) + f'<div style="{CAPS};margin:30px 0 10px 0;padding:14px 0 0 0;'
+            f'border-top:2px solid {INK}">{e(below)}</div>') if top else ""
     foot = "".join(f'<div style="margin:0 0 3px 0">{e(x)}</div>' for x in footer)
     site = os.environ.get("STORMGLASS_SITE_URL", "").strip()
     if site:
-        parts = [*parts, button(site)]
+        parts = [*parts, button(site, quiet=answers or bool(top))]
     return (
         f'<!DOCTYPE html><html><body style="margin:0;padding:0;background-color:{PAGE}">'
         + (f'<div style="display:none;max-height:0;overflow:hidden;font-size:1px;line-height:1px;color:{PAGE}">'
@@ -239,6 +247,11 @@ def answers(aid: str, choices: list[tuple[str, str, bool]], reply_to: str | None
     return "".join(_button(label, href, solid) for (label, _, solid), href in zip(choices, hrefs))
 
 
+def _site_buttons(aid: str) -> bool:
+    """True when the answer buttons record on the account through the site (actions.py), not by email."""
+    return actions.link(aid, "accepted") is not None
+
+
 def _answer(aid: str, reply_to: str | None) -> list:
     """The proposal's answers. Text instructions only when there is no button to give."""
     how = Raw("Or just reply with <strong>ACCEPTED</strong>, <strong>DECLINED</strong> or <strong>MODIFIED 2</strong> "
@@ -273,7 +286,9 @@ def alert_html(res: ScanResult, aid: str, created_ts: datetime, prev: dict | Non
         what = KIND_TITLE.get(res.kind, "SCAN")
         title = "Do not enter today" if res.kind == "stand_down" else "No trade today"
         badge = "NO CHANGE" if prev else what
-        sub = f"Unchanged since {prev['alert_id']}" if prev else "Sit this one out. Here is why:"
+        why = ("The market says wait. Here is why:" if res.kind == "stand_down"
+               else "StormGlass could not get data it trusts, so it is not advising. Here is why:")
+        sub = f"Unchanged since {prev['alert_id']}" if prev else why
         return page(badge, BADGE.get(badge, MUTED), aid, title, sub, [Raw('<div style="height:12px"></div>'),
                     bullets(res.reasons)], footer, preheader=res.reasons[0] if res.reasons else "", top=top)
 
@@ -293,16 +308,26 @@ def alert_html(res: ScanResult, aid: str, created_ts: datetime, prev: dict | Non
     if s.bp_contracts > s.contracts and s.limited_by in why:
         cut = f" Cut from {s.bp_contracts} to {s.contracts} lot{'' if s.contracts == 1 else 's'} to {why[s.limited_by]}."
     uses = small(f"Uses ${s.bp_total:,.0f} of your ${s.cap:,.0f} buying power.{cut}")
-    gtc = callout(Raw(f"<strong>Then set your take-profit:</strong> a GTC buy-to-close for the whole order at "
-                      f"<strong>${limit_price({'credit_per_lot': p.credit}):.2f}</strong>, half the credit. Your broker closes it "
-                      f"at the 50% target and StormGlass asks after the close whether it filled. Filled at a different price? "
-                      f"Use half of what you got, and add it to your answer: <strong>ACCEPTED @ 7.05</strong>."))
+    limit = f"<strong>${limit_price({'credit_per_lot': p.credit}):.2f}</strong>"
+    if _site_buttons(aid):   # the site asks for the fill price, and says what to do with it
+        gtc = callout(Raw(f"<strong>Then set your take-profit.</strong> At your broker, place a good-till-canceled (GTC) order "
+                          f"to buy the position back at {limit}, half the credit. StormGlass watches the price and asks you "
+                          f"if it filled."))
+    else:
+        gtc = callout(Raw(f"<strong>Then set your take-profit.</strong> At your broker, place a good-till-canceled (GTC) order "
+                          f"to buy the position back at {limit}, half the credit. StormGlass watches the price and asks you "
+                          f"if it filled. Got a different fill? Use half of it as the limit and add it to your answer: "
+                          f"<strong>ACCEPTED @ 7.05</strong>."))
     preview = f"Collect {_money(p.credit * s.contracts)}, {r.pop:.0%} odds, worst case {_money(r.worst_case)}"
     reply_to = reply_to if reply_to is not None else reply_address()
+    buttons = _answer(aid, reply_to)
+    tappable = "<a " in "".join(buttons)
     if prev:
         return page("NO CHANGE", BLUE, aid, f"Still stands: {title[0].lower()}{title[1:]}",
                     f"Same proposal as {prev['alert_id']}  ·  {sub}",
-                    [numbers, section("The order"), _order(c), uses, gtc] + _answer(aid, reply_to), footer, preheader=preview, top=top)
-    parts = [numbers] + _zone(res) + [section("The order"), _order(c), uses, gtc] + _answer(aid, reply_to)
+                    [numbers, section("The order"), _order(c), uses, gtc] + buttons, footer, preheader=preview, top=top,
+                    answers=tappable, below="Today's proposal")
+    parts = [numbers] + _zone(res) + [section("The order"), _order(c), uses, gtc] + buttons
     parts += [section("Why this trade"), note(_why(res))]
-    return page("PROPOSAL", GREEN, aid, title, sub, parts, footer, preheader=preview, top=top)
+    return page("PROPOSAL", GREEN, aid, title, sub, parts, footer, preheader=preview, top=top, answers=tappable,
+                below="Today's proposal")
