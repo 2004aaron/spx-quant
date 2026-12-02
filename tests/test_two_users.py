@@ -75,16 +75,6 @@ class TwoUsersAtOnce(unittest.TestCase):
                          [first[0], first[0] + "-2"])
         self.assertEqual(len(self.rows("b", "SELECT * FROM alert")), 1)
 
-    def test_side_by_side_table(self):
-        r = subprocess.run([sys.executable, "deploy/cloud/side_by_side.py", str(self.dir / "a.db"), str(self.dir / "b.db"),
-                            "--labels", "pilot", "demo"], cwd=ROOT, capture_output=True, text=True, timeout=60)
-        self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertIn("| 2026-09-28 | 13:25 | 13:25:00 | PROPOSAL strangle XSP x1 | 13:25:00 | PROPOSAL strangle XSP x2 | 0 s |",
-                      r.stdout)
-        self.assertIn("1 slot in both logs", r.stdout)
-        self.assertNotIn("150,000", r.stdout)
-        self.assertNotIn("250000", r.stdout)
-
 
 if __name__ == "__main__":
     unittest.main()

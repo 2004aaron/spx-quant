@@ -94,6 +94,10 @@ loads `logs/` (the old runner's copies) and writes its result under `parallel/<d
 MATCH needs the same outcome, structure, strikes and contracts, and credits within 10%. After matching
 slots the stack is deployed with `Parallel=false` and the old runner is switched off.
 
+Done 2026-12-02: 12 of 12 slots matched from November 30 to December 2, and the stack has run with
+`Parallel=false` since. `stormglass-ops` keeps only the deploy workflow (`site.yml`); its `run.sh`
+does nothing except `export` and `probe`, and `run.yml` has no schedule.
+
 ## Notification channels
 
 Credentials are environment variables, never files in the repo (QR-5).

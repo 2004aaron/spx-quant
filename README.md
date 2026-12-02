@@ -153,7 +153,7 @@ spx_quant/
 config/params.toml every parameter with a validation tag and a source
 cloud/             AWS (docs/operations.md): app/ settings site, runner/ scans and emails, sched/ digests,
                    shadow/ shadow logs, template.yaml and bootstrap.yaml
-deploy/            cloud log carrier, settings-site profile reader, two-log comparison, Beta host crontab
+deploy/            log carrier (logdoc: SQL dump plus checksum)
 docs/              build notes, backtest findings, story map, operations, KR results
 tests/             unittest suite; tests/data holds the recorded session
 ```
