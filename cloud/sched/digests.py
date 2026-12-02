@@ -44,8 +44,21 @@ def users(kind: str) -> list[dict]:
         if "LastEvaluatedKey" not in got:
             break
         page = {"ExclusiveStartKey": got["LastEvaluatedKey"]}
-    return sorted(({"email": i["email"], "book": i.get("digest_book", "paper")} for i in out if i.get(f"{kind}_email", True)),
-                  key=lambda u: u["email"])
+    got = sorted(({"email": i["email"], "book": i.get("digest_book", "paper")} for i in out if i.get(f"{kind}_email", True)),
+                 key=lambda u: u["email"])
+    pilot = pilot_email()   # the pilot gets the digests before saving settings on the site, as from the runner
+    if pilot and all(pilot != i["email"].lower() for i in out):
+        got.append({"email": pilot, "book": "paper"})
+    return got
+
+
+def pilot_email() -> str:
+    import boto3
+    from botocore.exceptions import ClientError
+    try:
+        return boto3.client("ssm").get_parameter(Name="/stormglass/pilot/email", WithDecryption=True)["Parameter"]["Value"].strip().lower()
+    except ClientError:
+        return ""
 
 
 def exists(key: str) -> bool:

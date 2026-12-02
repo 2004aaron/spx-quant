@@ -70,6 +70,17 @@ class AwsDigestTest(unittest.TestCase):
         again = self.d.handler({"kind": "monday", "day": "2026-09-28"}, None, channel=mail)
         self.assertEqual((again["sent"], again["already_sent"], len(mail.sent)), (0, 1, 1))
 
+    def test_the_pilot_gets_them_before_saving_settings_and_only_once_after(self):
+        import boto3
+        boto3.client("ssm").put_parameter(Name="/stormglass/pilot/email", Value="Pilot@Example.com", Type="SecureString")
+        self.s3.copy_object(Bucket="logs-test", Key="logs/pilot@example.com.sql",
+                            CopySource={"Bucket": "logs-test", "Key": "logs/a@example.com.sql"})
+        mail = Mail()
+        self.d.handler({"kind": "monday", "day": "2026-09-28"}, None, channel=mail)
+        self.assertEqual(sorted(to for to, _ in mail.sent), ["a@example.com", "pilot@example.com"])
+        boto3.client("ssm").put_parameter(Name="/stormglass/pilot/email", Value="a@example.com", Type="SecureString", Overwrite=True)
+        self.assertEqual([u["email"] for u in self.d.users("monday")].count("a@example.com"), 1)
+
     def test_unknown_kind_sends_nothing(self):
         mail = Mail()
         self.assertIn("error", self.d.handler({"kind": "weekly"}, None, channel=mail))
