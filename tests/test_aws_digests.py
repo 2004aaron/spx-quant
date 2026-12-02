@@ -72,7 +72,7 @@ class AwsDigestTest(unittest.TestCase):
 
     def test_unknown_kind_sends_nothing(self):
         mail = Mail()
-        self.assertIn("error", self.d.handler({"kind": "friday"}, None, channel=mail))
+        self.assertIn("error", self.d.handler({"kind": "weekly"}, None, channel=mail))
         self.assertEqual(mail.sent, [])
 
 
