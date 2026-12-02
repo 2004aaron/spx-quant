@@ -12,7 +12,7 @@ from datetime import datetime
 from html import escape
 from urllib.parse import quote
 
-from . import clock
+from . import actions, clock
 from .alert import CURVE_ORDER, KIND_TITLE, _money
 from .engine import BOOK_NOTE, ScanResult
 from .takeprofit import limit_price
@@ -223,18 +223,31 @@ def _button(label: str, href: str, solid: bool) -> str:
             f'border-radius:6px;font-size:15px;font-weight:600;text-decoration:none;{style}">{e(label)}</a></td>')
 
 
+def answers(aid: str, choices: list[tuple[str, str, bool]], reply_to: str | None) -> str | None:
+    """A row of buttons, (label, answer, solid) each: site links that record the answer on the account
+    (actions.py) when the site is set up, else replies whose subject carries the alert ID and whose first
+    line is the decision. None when neither is possible."""
+    site = [actions.link(aid, a) for _, a, _ in choices]
+    if all(site):
+        hrefs = site
+    elif reply_to:
+        subj = quote(f"Re: [StormGlass {aid}]")
+        hrefs = [f"mailto:{reply_to}?subject={subj}&body={quote(actions.ANSWERS[a] + (' ' if a == 'modified' else ''))}"
+                 for _, a, _ in choices]
+    else:
+        return None
+    return "".join(_button(label, href, solid) for (label, _, solid), href in zip(choices, hrefs))
+
+
 def _answer(aid: str, reply_to: str | None) -> list:
-    """One-tap answers: each button opens a reply whose subject carries the alert ID and whose first line
-    is the decision, which is what the reply reader looks for. Text instructions only when there is no sender address."""
+    """The proposal's answers. Text instructions only when there is no button to give."""
     how = Raw("Or just reply with <strong>ACCEPTED</strong>, <strong>DECLINED</strong> or <strong>MODIFIED 2</strong> "
               "(the lots you took), with your fill price if you like: <strong>ACCEPTED @ 7.05</strong>. "
               "Reply <strong>CLOSED</strong> later if you exit early.")
-    if not reply_to:
+    buttons = answers(aid, [("I took it", "accepted", True), ("I passed", "declined", False), ("Took fewer", "modified", False)],
+                      reply_to)
+    if buttons is None:
         return [callout(how)]
-    subj = quote(f"Re: [StormGlass {aid}]")
-    href = lambda body: f"mailto:{reply_to}?subject={subj}&body={quote(body)}"
-    buttons = (_button("I took it", href("ACCEPTED"), True) + _button("I passed", href("DECLINED"), False)
-               + _button("Took fewer", href("MODIFIED "), False))
     return [Raw(f'<table cellpadding="0" cellspacing="0" style="margin:22px 0 0 0"><tr>{buttons}</tr></table>')]
 
 

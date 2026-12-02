@@ -4,6 +4,8 @@
   GET  /api/profile     the signed-in user's settings, or the defaults if none are saved yet
   PUT  /api/profile     validate and save
   GET  /api/portfolio   the signed-in user's positions and totals, read from their log copy in S3
+  POST /api/act         an answer from an email button (spx_quant/actions.py): no sign-in, the signed token is
+                        the proof; queued under actions/<email>/ for the runner, which it starts right away
 
 The API routes sit behind a Cognito JWT authorizer, so the email always comes from the signed-in
 token, never from the request, and only a verified email is accepted. Every user reads and writes
@@ -21,7 +23,7 @@ from datetime import date, datetime, timezone
 from decimal import Decimal
 from pathlib import Path
 
-from spx_quant import clock, digest, store
+from spx_quant import actions, clock, digest, store
 from spx_quant import profile as prof
 
 NUMBERS = ("net_liq", "bp_cap_pct", "delta_theta_limit", "max_worst_case_pct")
@@ -34,7 +36,7 @@ PAGE = (Path(__file__).parent / "page.html").read_text(encoding="utf-8")
 SECURITY = {"Strict-Transport-Security": "max-age=63072000; includeSubDomains", "X-Content-Type-Options": "nosniff",
             "X-Frame-Options": "DENY", "Referrer-Policy": "no-referrer", "Cache-Control": "no-store",
             "Permissions-Policy": "camera=(), microphone=(), geolocation=()"}
-_table = None
+_table = _key = None
 
 
 def table():
@@ -153,10 +155,50 @@ def portfolio(email: str, book: str, saved: dict) -> dict:
             "closed": [position(p) for p in sorted(closed, key=lambda p: p.closed, reverse=True)]}
 
 
+def action_key() -> str:
+    global _key
+    if _key is None:
+        import boto3
+        _key = boto3.client("ssm").get_parameter(Name=os.environ["ACTION_PARAM"], WithDecryption=True)["Parameter"]["Value"]
+    return _key
+
+
+def act(raw: str) -> dict:
+    """Check the token and the extras, queue the answer, start the runner. The ref is fixed by token and
+    text, so a second tap on the same answer is recorded once."""
+    import hashlib
+    import boto3
+    try:
+        body = json.loads(raw)
+        if not isinstance(body, dict) or set(body) - {"t", "contracts", "price"}:
+            raise ValueError("unexpected request")
+        p = actions.verify(action_key(), str(body.get("t", "")), clock.now_utc())
+        n, price = body.get("contracts"), body.get("price")
+        if p["d"] == "modified" and not (isinstance(n, int) and not isinstance(n, bool) and 1 <= n <= 1000):
+            raise ValueError("how many lots did you take? a whole number from 1")
+        if price is not None and not (isinstance(price, (int, float)) and not isinstance(price, bool) and 0 < price < 10000):
+            raise ValueError("the fill price must be a positive number")
+    except (ValueError, json.JSONDecodeError) as e:
+        return reply(400, {"error": str(e)})
+    text = actions.text(p["d"], n, float(price) if price is not None else None)
+    ref = "site-" + hashlib.sha256(f"{body['t']}|{text}".encode()).hexdigest()[:20]
+    item = {"alert_id": p["a"], "text": text, "ref": ref, "at": clock.now_utc().isoformat(timespec="seconds")}
+    boto3.client("s3").put_object(Bucket=os.environ["LOG_BUCKET"], Key=f"actions/{p['u']}/{ref}.json", Body=json.dumps(item).encode())
+    try:
+        boto3.client("lambda").invoke(FunctionName=os.environ["RUNNER_FUNCTION"], InvocationType="Event",
+                                      Payload=json.dumps({"mode": "actions"}).encode())
+    except Exception as e:   # the next scheduled run records it anyway
+        print(f"runner not started: {e}")
+    return reply(200, {"ok": True, "alert_id": p["a"], "answer": p["d"], "text": text})
+
+
 def handler(event, context):
     route = event.get("routeKey", "")
     if route == "GET /":
         return page()
+    if route == "POST /api/act":
+        raw = event.get("body") or "{}"
+        return reply(413, {"error": "request too large"}) if len(raw) > MAX_BODY else act(raw)
     claims = event.get("requestContext", {}).get("authorizer", {}).get("jwt", {}).get("claims", {})
     email = str(claims.get("email") or "").lower()
     if not EMAIL.match(email) or str(claims.get("email_verified")).lower() != "true" or claims.get("token_use") not in (None, "id"):

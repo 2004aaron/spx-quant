@@ -30,8 +30,6 @@ BOOK_NOTE = {"taken": "Your book: the proposals you accepted or modified, at the
              "paper": "Paper book: every proposal at full size, closed at the profit target or at expiration."}
 MARKS_NOTE = ("To short strike: how far the index was from the nearest short strike at the latest mark. "
               "P/L is paper P/L from the engine's closing mid marks, not money earned.")
-TARGET_NOTE = ("The profit target is the engine's only exit rule, and this is the only notice for this position. "
-               "If you close it, reply to this email with CLOSED as the first word so its buying power is released.")
 
 
 HTML_NOTE = ("Cushion: how far the index is from your nearest short strike. Bars show progress to the 50% profit target. "
@@ -224,30 +222,6 @@ def monday(conn, asof: date, kind: str = "taken") -> tuple[str, str, str]:
     return subject, "\n".join(text) + "\n", html
 
 
-def target(conn, alert_id: str, asof: date) -> tuple[str, str, str] | None:
-    """(subject, plain text, HTML) for a taken position whose mark of `asof` flags the profit target.
-    None when the log does not show that: never taken, closed, or no flagged mark on that date."""
-    p = next((p for p in book(conn, asof, "taken") if p.alert["alert_id"] == alert_id), None)
-    if p is None or p.closed or not p.at_target or p.marked != asof.isoformat():
-        return None
-    lots, cost = f"{p.lots} lot{'s' * (p.lots != 1)}", _money(p.credit - p.pnl)
-    left = f"{p.dte} day{'s' * (p.dte != 1)} left"
-    away = f"{p.away:.1%}" if p.away is not None else "n/a"
-    title = f"{p.name} {p.strikes} at {p.pct:.0%} of credit"
-    subject = f"[StormGlass {alert_id}] TARGET REACHED: {title}, {_money(p.pnl, True)}"
-    stats = [("P/L at the mark", _money(p.pnl, True), f"{p.pct:.0%} of the {_money(p.credit)} credit"),
-             ("Cost to close", cost, "at the closing mid"),
-             ("Expires", _day(p.expires), left),
-             ("To short strike", away, "index at the mark")]
-    text = [f"STORMGLASS | TARGET REACHED | {alert_id}", f"Marked: {asof.isoformat()} (closing quotes)", "",
-            f"{p.name} {p.strikes}, {lots}, entered {_day(p.entered)}"]
-    text += _cols([[k, f"{v} ({note})"] for k, v, note in stats]) + ["", TARGET_NOTE, "", MARKS_NOTE, h.DISCLAIMER]
-    html = h.page("TARGET REACHED", h.GREEN, alert_id, title, f"{lots}  ·  entered {_day(p.entered)}  ·  marked {_day(p.marked)}",
-                  [h.tiles([(k, h.red(v), note) for k, v, note in half]) for half in (stats[:2], stats[2:])] + [h.callout(TARGET_NOTE)],
-                  [MARKS_NOTE, h.DISCLAIMER])
-    return subject, "\n".join(text) + "\n", html
-
-
 
 
 EOD_NOTE = ("A touch means the price to close reached your take-profit limit on a check (every 30 minutes, quotes about "
@@ -268,11 +242,8 @@ def _ask(t: tp.Touch, reply_to: str | None) -> str:
     detail = f"{legs} · {t.lots} lot{'s' * (t.lots != 1)} · expires {_day(a['legs'][0]['exp'])}"
     if not t.today:
         detail += f" · logged as filled {_day(t.presume_on().isoformat())} if no answer"
-    buttons = ""
-    if reply_to:
-        href = lambda body: f"mailto:{reply_to}?subject={h.quote(f'Re: [StormGlass {t.aid}]')}&body={h.quote(body)}"
-        buttons = (f'<table cellpadding="0" cellspacing="0" style="margin:10px 0 0 0"><tr>'
-                   f'{h._button("It filled", href("FILLED"), True)}{h._button("Not filled", href("NOT FILLED"), False)}</tr></table>')
+    row = h.answers(t.aid, [("It filled", "filled", True), ("Not filled", "not_filled", False)], reply_to)
+    buttons = f'<table cellpadding="0" cellspacing="0" style="margin:10px 0 0 0"><tr>{row}</tr></table>' if row else ""
     return (f'<tr><td valign="top" style="padding:12px 12px 12px 0;border-bottom:1px solid {h.LINE}">'
             f'<div style="font-size:15px;font-weight:600">{h.e(a["ticker"].lstrip("_"))} {h.e(a["strategy"].replace("_", " "))}</div>'
             f'<div style="margin:2px 0 0 0;font-size:12px;color:{h.MUTED}">{h.e(what)}</div>'

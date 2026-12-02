@@ -77,6 +77,19 @@
 </div></header>
 
 <main>
+  <section id="step-act" class="card narrow" hidden>
+    <h1 id="act-title">Record your answer</h1>
+    <p class="sub" id="act-sub"></p>
+    <form id="f-act">
+      <div id="act-lots" hidden><label for="lots">Lots you took</label>
+        <input id="lots" type="number" inputmode="numeric" min="1" max="1000" step="1"></div>
+      <div id="act-price" hidden><label for="price">Fill price per share <span class="hint">(optional)</span></label>
+        <input id="price" type="number" inputmode="decimal" min="0.01" max="9999" step="0.01"></div>
+      <button class="btn" type="submit" id="act-go">Confirm</button>
+    </form>
+    <div class="msg" id="msg-act" role="status"></div>
+  </section>
+
   <section id="step-email" class="card narrow">
     <h1>Sign in</h1>
     <p class="sub">We email you a 6-digit code. No password. Invited accounts only.</p>
@@ -167,7 +180,7 @@ const $ = id => document.getElementById(id);
 let session = null, user = "", idToken = null, profile = null, book = "paper";
 
 function show(step) {
-  for (const s of ["step-email", "step-code", "view-portfolio", "view-settings"]) $(s).hidden = s !== step;
+  for (const s of ["step-act", "step-email", "step-code", "view-portfolio", "view-settings"]) $(s).hidden = s !== step;
   const inside = step.startsWith("view-");
   $("nav").hidden = $("me").hidden = !inside;
   $("tab-portfolio").classList.toggle("on", step === "view-portfolio");
@@ -303,6 +316,36 @@ $("signout").onclick = signout;
 $("tab-portfolio").onclick = () => { show("view-portfolio"); loadPortfolio(); };
 $("tab-settings").onclick = () => { say("form", ""); show("view-settings"); };
 for (const b of ["paper", "taken"]) $("book-" + b).onclick = () => { book = b; loadPortfolio(); };
+
+// An email button: the link carries a signed answer. Show it, ask for one tap (mail scanners open links but
+// never press buttons), then send it. The server checks the signature; this only reads the payload to describe it.
+const ACT = new URLSearchParams(location.search).get("act");
+const LABEL = { accepted: "I took it", declined: "I passed", modified: "I took fewer", closed: "I closed it",
+                filled: "My take-profit filled", not_filled: "My take-profit did not fill" };
+if (ACT) {
+  let p = {};
+  try { p = JSON.parse(atob(ACT.split(".")[0].replace(/-/g, "+").replace(/_/g, "/"))); } catch (e) {}
+  $("act-title").textContent = LABEL[p.d] || "Record your answer";
+  $("act-sub").textContent = p.a ? `Proposal ${p.a}. This records it on your StormGlass account.` : "This link looks damaged.";
+  $("act-lots").hidden = p.d !== "modified";
+  $("act-price").hidden = !["accepted", "modified"].includes(p.d);
+  show("step-act");
+  $("f-act").onsubmit = async ev => {
+    ev.preventDefault();
+    const body = { t: ACT };
+    if (p.d === "modified") body.contracts = parseInt($("lots").value, 10);
+    if ($("price").value && !$("act-price").hidden) body.price = parseFloat($("price").value);
+    $("act-go").disabled = true;
+    try {
+      const r = await fetch("/api/act", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      const j = await r.json();
+      if (!r.ok) throw new Error(j.error || "could not record it");
+      say("act", `Recorded: ${j.text}. Your portfolio shows it within a minute.`, true);
+      $("f-act").hidden = true;
+      history.replaceState(null, "", "/");
+    } catch (err) { say("act", err.message); $("act-go").disabled = false; }
+  };
+}
 </script>
 </body>
 </html>

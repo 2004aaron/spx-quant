@@ -1,6 +1,6 @@
-"""Scheduled digest emails on AWS alone: EventBridge Scheduler starts this Lambda (no Temporal).
+"""Scheduled digest emails: EventBridge Scheduler starts this Lambda.
 
-    event {"kind": "monday"}   (template.yaml sets the schedule and the time zone)
+    event {"kind": "monday" | "friday"}   (template.yaml sets the schedules and the time zone)
 
 For every user on the settings site with that email switched on, it loads their log copy from the
 private bucket (logs/<email>.sql), builds the digest with spx_quant.digest and sends it. A marker

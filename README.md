@@ -83,13 +83,13 @@ grading table in [`docs/okrs.md`](docs/okrs.md).
 | US-07 alerts | each scan queues one message in the log, plain text plus an HTML card; Gmail (through the scheduled run) or Discord sends it; delivery recorded with retries | `notify.py`, `alert.py`, `htmlmail.py` |
 | US-08 append-only log | scan, alert, delivery, mark, feedback and event tables; updates and deletes refused | `store.py` |
 | US-09 daily marks | every open proposal marked at the closing quotes; flags the 50% profit target (the only exit rule); settlement at expiration | `mark.py` |
-| US-10 decisions | accepted, declined, modified N or closed, from the CLI or an email reply | `decisions.py` |
+| US-10 decisions | accepted, declined, modified N or closed, from the buttons in each email (recorded on the site), an email reply or the CLI | `decisions.py`, `actions.py` |
 | US-11, US-12 weekly report | advisor book vs your book, predicted vs realized worst case, failures and anomalies | `report.py` |
-| Monday outlook email (issue #63) | open positions on Monday morning: the 10 closest to expiry and the 10 with the largest stated worst case, for the book you took or the paper book | `digest.py` |
+| Monday outlook and Friday close emails (issue #63) | open positions on Monday morning (the 10 closest to expiry and the 10 with the largest stated worst case) and the week's closed contracts on Friday, for the book you took or the paper book | `digest.py` |
 | US-13 remaining buying power (stretch) | sizes against buying power left after open positions | `sizing.py` |
-| Settings site (issue #63) | email-code sign-in, a profile API and a settings page on AWS; the scan runner reads the saved profile and copies its logs to a private bucket; built and tested, not deployed yet; setup, cost and removal are in the deploy guide in `docs/operations.md` | `cloud/`, `deploy/cloud/siteprofile.py` |
-| Temporal digest schedule (issue #63) | the Monday and Friday emails as a Temporal workflow on a Lambda worker, started on time by Temporal Schedules, one send per user per date; built and tested, not connected yet | `cloud/worker/`, `cloud/schedules.py` |
-| Proposal lifecycle (issue #63) | one Temporal workflow per proposal: it waits for your decision, follows the daily marks, emails you once when a position you took reaches the profit target, and ends with the P/L when you close it or it settles; the scan runner feeds it from the log; built and tested, not connected yet | `cloud/worker/workflows.py`, `deploy/cloud/lifecycle.py`, `digest.py` |
+| Settings site (issue #63) | email-code sign-in, a profile API, a settings page and a portfolio view on AWS | `cloud/app/` |
+| Runner on AWS | scans, marks, take-profit checks, replies and the daily and weekly emails for every site user and the autonomous account, started by EventBridge Scheduler; logs in a private bucket; setup, cost and removal in `docs/operations.md` | `cloud/runner/` |
+| Shadow logs | the frictionless SPX benchmark and the $150,000 funded XSP account, daily after the close | `cloud/shadow/` |
 | Beta and RC KR scripts | B-KR1 to B-KR3 with their grading bands, RC-KR1 to RC-KR3, S-KR1 | `kr.py` |
 
 ## Run it
@@ -144,15 +144,15 @@ spx_quant/
   engine.py        one scan, pure: returns a ScanResult
   alert.py         alert id and plain-text output                 US-03 to US-06, QR-6
   htmlmail.py      HTML body of each email (card layout)          US-07
-  cloud/           settings site on AWS: email-code sign-in, profile API and page (docs/operations.md)
-  cloud/worker/    Temporal worker on Lambda: digest and proposal workflows, activities (docs/operations.md)
-  digest.py        Monday outlook email, target-reached notice    issue #63
+  digest.py        Monday outlook, end-of-day and Friday close    issue #63
   store.py         append-only SQLite scan log                    A-KR1, A-KR2
   pipeline.py      scan -> log
   kr.py            key-result checks, Alpha to RC                 section 6
   synthetic.py     synthetic boards for tests and A-KR3
   clock.py         Eastern/Pacific time and the NYSE calendar without tzdata
 config/params.toml every parameter with a validation tag and a source
+cloud/             AWS (docs/operations.md): app/ settings site, runner/ scans and emails, sched/ digests,
+                   shadow/ shadow logs, template.yaml and bootstrap.yaml
 deploy/            cloud log carrier, settings-site profile reader, two-log comparison, Beta host crontab
 docs/              build notes, backtest findings, story map, operations, KR results
 tests/             unittest suite; tests/data holds the recorded session

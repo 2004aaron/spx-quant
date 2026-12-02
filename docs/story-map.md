@@ -50,9 +50,11 @@ IDs follow the final proposal (September 27, 2026). Run everything with
 | HTML email body: same quotes and timestamps, inline styles, no other positions listed | `test_htmlmail` (10 tests) |
 | Settings site: invite-only email-code sign-in, same validation as the CLI, email from the token only | `test_cloud` (12 tests) |
 | Runner reads the profile saved on the settings site; no row, a bad value or no AWS access leaves the run's profile alone | `test_siteprofile` (5 tests) |
-| Temporal digest workflow: one run per date, one send per user with the switch on, a failed user does not block the rest, same email as the command line | `test_temporal.WorkflowTest`, `ActivityTest`, `WiringTest` (10 tests) |
-| Deploy guide (issue #63 item 10): the stack outputs, parameter paths and resource names it tells you to copy exist in the templates | `test_cloud.GuideTest` |
-| Proposal lifecycle workflow: waits for a decision until expiration, one target email for a taken position, ends on declined, closed or settlement with the P/L of the lots held; a row sent twice counts once; the runner's sync sends only new rows | `test_temporal.ProposalTest`, `LifecycleTest` (7 tests), `test_digest.BookTest.test_target_notice_is_for_a_taken_position_on_the_day_its_mark_flags_the_target` |
+| Digests on AWS: one send per opted-in user per date | `test_aws_digests` |
+| Email buttons record the answer on the account: signed link, forged or expired refused, confirm tap, queued once, recorded like a reply | `test_actions` (4 tests), `test_cloud.ApiTest.test_an_email_button_queues_the_answer_once_without_signing_in`, `test_runner.RunnerTest.test_a_tapped_answer_is_recorded_like_a_reply_and_removed_once_saved` |
+| Runner on AWS: site users plus the pilot fallback plus the autonomous account, a held lock skips a check, parallel mode sends nothing and leaves the live logs alone, a failed save fails the run | `test_runner` (10 tests) |
+| Shadow logs on AWS: both logs through the bucket, one source note, a missing log is an error, closed days log nothing | `test_shadow` (3 tests) |
+| Deploy guide: the stack outputs, parameter paths and resource names it names exist in the templates | `test_cloud.GuideTest` |
 | Monday outlook email (issue #63): taken and paper books, top 10 by expiry and by stated worst case, one send per date | `test_digest` (15 tests) |
 | A-KR2 checks catch planted rows | `test_kr.AlphaKRTest.test_a_kr2_real_proposal_passes_and_every_planted_row_is_caught` |
 | A-KR3 24 cases, 0 violations | `test_kr_a3.AKR3Matrix` (24 tests); table in `docs/results/a-kr3.md` |
