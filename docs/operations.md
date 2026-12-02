@@ -108,14 +108,29 @@ Credentials are environment variables, never files in the repo (QR-5).
 flow diagram shows email as the default and Discord as the alternative; confirm with
 the mentor by October 9 (US-07).
 
-## Email layout (changed 2026-11-12)
+## Email layout (changed 2026-11-12, every email on one card from 2026-11-30)
 
-Every alert email carries two bodies. The plain text is the logged record (`alert.text`, QR-6)
-and the fallback for clients that show no HTML. The HTML (`alert.html`, built by `htmlmail.py`)
-shows the same facts as a card: headline, four key numbers (credit, chance of profit, worst
-case, buying power), the order table, then sizing, risk and market detail. Styles are inline
-because mail clients drop `<style>` blocks. If the HTML fails to build, the scan still logs and
-sends the plain text, and an `html_failed` event records why.
+Every email carries two bodies. The plain text is the logged record (`alert.text`, QR-6) and the fallback
+for clients that show no HTML. The HTML is one shared card (`htmlmail.page`): a navy band with a badge, a
+headline, three key numbers, rows, then small print. Styles are inline because mail clients drop `<style>`
+blocks. If an alert's HTML fails to build, the scan still logs and sends the plain text, and an
+`html_failed` event records why.
+
+| Email | When (PT) | Built by | Buttons |
+| --- | --- | --- | --- |
+| Scan alert, morning | weekdays 10:30 | `htmlmail.alert_html` | I took it, I passed, Took fewer; a link to the site |
+| Scan alert, end of day | weekdays 13:25 | the same, with `digest.fill_question` on top when a take-profit touched | It filled, Not filled per touched trade; then the three answers |
+| Stand down, no advice | either scan | `htmlmail.alert_html` | Open StormGlass |
+| Daily P/L | after the 13:25 mark | `cloud/runner/daily.py` | Open StormGlass |
+| Monday outlook | Mondays 06:00 | `digest.monday` | Open StormGlass |
+| Friday close | Fridays 17:00 | `digest.friday` | Open StormGlass |
+| Weekly report | Fridays 14:07 | `digest.weekly` (text: `report.weekly`) | the three answers for each proposal still waiting; a link to the site |
+| Sign-in code | on request | `cloud/app/auth.py` | none: the code is the point |
+
+An email has one primary action. With answer buttons in the body, the site link under them is a plain
+link; alone, it is the solid button. The Monday outlook shows one list when the book holds 10 positions or
+fewer (two top-ten lists would repeat every row), and the two lists above that. The runner's `samples` mode
+sends six `[TEST]` emails to the pilot, each built by the function in the table.
 
 A proposal email says nothing about the other positions you hold. When held positions cut the
 size, the email says only "Sized down from 3 to 2 lots to fit your remaining buying power."
@@ -125,8 +140,8 @@ The list of held positions and the dollars left (US-13-AC1) stays in the log: `s
 
 StormGlass never places or closes trades, so the 50% exit lives at the investor's broker. Every
 proposal says: after your fill, place a GTC buy-to-close for the whole order at half the credit
-(`takeprofit.limit_price`, rounded down to a nickel). A reply like `ACCEPTED @ 7.05` records the fill
-credit, and the limit follows it.
+(`takeprofit.limit_price`, rounded down to a nickel). The site's confirm page takes an optional fill price
+after "I took it" (a reply like `ACCEPTED @ 7.05` does the same), and the limit follows it.
 
 | Step | When | What is logged |
 | --- | --- | --- |
@@ -156,6 +171,12 @@ Account settings live on a web page instead of a file:
   Portfolio tab reads the user's log from the bucket.
 - The runner reads every row with saved settings before a run. With the alerts switch off a user's channel
   is `none`. A row that fails the check prints a line and that user is skipped.
+- The page (`cloud/app/page.html`) is one file: a sign-in screen, a Portfolio tab (open P/L as the headline,
+  one row per position with a bar toward the 50% target) and a Settings tab that shows what the limits come to
+  in dollars as you type. Its three typefaces (Fraunces, Instrument Sans, IBM Plex Mono, all SIL Open Font
+  License) are served from `GET /fonts/<file>`, so the page loads nothing from a third party and the content
+  security policy stays `default-src 'none'` with `font-src 'self'`. On a phone the sign-in or confirm card
+  comes first, so an email button lands on its Confirm.
 
 ## Deploy guide: AWS
 

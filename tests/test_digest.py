@@ -144,6 +144,22 @@ class MondayTest(unittest.TestCase):
         decisions.record(self.conn, self.ids[0], "accepted", pt(29))
         self.assertEqual(before, digest.monday(self.conn, D28, "paper"))
 
+    def test_a_small_book_gets_one_list_not_the_same_rows_twice(self):
+        conn = memdb()
+        a = pipeline.scan(conn, replay(), pm150(), PARAMS, "13:25", send=False).alert
+        mark.run(conn, replay(MARK_TIME), PARAMS)
+        for n in (1, 2, 3):
+            clone(conn, a, n, f"2026-10-{n:02d}", -1000.0 * n, pnl=10.0 * n)
+        _, text, html = digest.monday(conn, D28, "paper")
+        self.assertIn("Open positions, soonest expiry first", html)
+        for gone in ("Expiring soonest", "Biggest downside", "entered Sep 28"):
+            self.assertNotIn(gone, html)
+        self.assertEqual(html.count("worst case -$"), 5)             # once in each of the four rows, once in the line under them
+        self.assertIn("Most at risk: XSP strangle 717P/811C, worst case -$3,762.", html)
+        self.assertLess(html.index("Oct 1 (3d)"), html.index("Nov 30 (63d)"))
+        for s in ("CLOSEST TO EXPIRY", "MOST AT RISK, BY STATED WORST CASE"):   # the text keeps both tables: it is the record
+            self.assertIn(s, text)
+
     def test_an_empty_book_says_so(self):
         subject, text, html = digest.monday(self.conn, D28, "taken")
         self.assertEqual(subject, "[StormGlass] Monday outlook 2026-09-28: 0 open positions")
@@ -210,3 +226,56 @@ class DigestCliTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class WeeklyCardTest(unittest.TestCase):
+    """The weekly report's card: report.weekly stays the text, the card shows what a reader acts on."""
+
+    def setUp(self):
+        self.conn, self.ch = memdb(), HtmlChannel()
+        self.alert = pipeline.scan(self.conn, replay(), EMAIL, PARAMS, "13:25", channel=self.ch, sleep=lambda s: None).alert
+        mark.run(self.conn, replay(MARK_TIME), PARAMS)
+        self.end = date(2026, 10, 2)
+
+    def test_text_is_the_report_and_the_card_carries_its_numbers(self):
+        from spx_quant import report
+        subject, text, html = digest.weekly(self.conn, PARAMS, self.end)
+        self.assertEqual(subject, "[StormGlass] Weekly report, week ending 2026-10-02")
+        self.assertEqual(text, report.weekly(self.conn, PARAMS, self.end))
+        for s in ("WEEKLY REPORT", "Week ending Fri Oct 2", "1 scan", "1 proposal", "0 of 1", "report-2026-10-02", "never places orders"):
+            self.assertIn(s, html)
+        for banned in ("<style", "class=", "<script", "background:"):
+            self.assertNotIn(banned, html)
+
+    def test_a_proposal_with_no_answer_gets_its_buttons_and_an_answered_one_does_not(self):
+        import os
+        from unittest import mock
+        site = {"STORMGLASS_SITE_URL": "https://x.example/", "STORMGLASS_ACTION_KEY": "k" * 32, "STORMGLASS_USER": "me@example.com"}
+        with mock.patch.dict(os.environ, site):
+            html = digest.weekly(self.conn, PARAMS, self.end)[2]
+            self.assertIn("Waiting on your answer (1)", html)
+            self.assertEqual(html.count("https://x.example/?act="), 3)
+            decisions.record(self.conn, self.alert["alert_id"], "declined", EOD + timedelta(minutes=1))
+            html = digest.weekly(self.conn, PARAMS, self.end)[2]
+        self.assertNotIn("Waiting on your answer", html)
+        self.assertNotIn("?act=", html)
+
+    def test_failures_are_listed_short_and_a_clean_week_says_so(self):
+        html = digest.weekly(self.conn, PARAMS, self.end)[2]
+        self.assertIn("Missed scan, 2026-09-28 10:30 PT", html)
+        self.assertIn("more. The plain-text version of this email lists every one.", html)
+        clean = digest.weekly(self.conn, PARAMS, date(2026, 9, 27), days=2)[2]   # a weekend: nothing was scheduled
+        self.assertIn("No. All 0 scheduled scans ran", clean)
+
+    def test_cli_writes_the_card_next_to_the_text(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            db, out, card = Path(tmp) / "q.db", Path(tmp) / "r.txt", Path(tmp) / "r.html"
+            disk = store.connect(db)
+            self.conn.backup(disk)
+            disk.close()
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                code = main(["--db", str(db), "report", "--end", "2026-10-02", "--out", str(out), "--html", str(card)])
+            self.assertEqual(code, 0)
+            self.assertIn("WEEKLY REPORT", card.read_text(encoding="utf-8"))
+            self.assertTrue(out.read_text(encoding="utf-8").startswith("STORMGLASS | WEEKLY REPORT"))

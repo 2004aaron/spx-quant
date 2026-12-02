@@ -109,6 +109,57 @@ if __name__ == "__main__":
     unittest.main()
 
 
+SITE = {"STORMGLASS_SITE_URL": "https://x.example/", "STORMGLASS_ACTION_KEY": "k" * 32, "STORMGLASS_USER": "me@example.com"}
+
+
+class OneMainActionTest(unittest.TestCase):
+    """An email shows one primary action: the answer buttons when it has them, the site button when it doesn't."""
+
+    def proposal(self):
+        return pipeline.scan(memdb(), replay(), EMAIL, PARAMS, "13:25", send=False).result
+
+    def test_site_link_is_a_plain_link_under_answer_buttons(self):
+        with mock.patch.dict("os.environ", SITE):
+            html = htmlmail.alert_html(self.proposal(), "A1", EOD)
+        self.assertEqual(html.count("https://x.example/?act="), 3)   # I took it, I passed, Took fewer
+        self.assertIn('href="https://x.example/"', html)
+        self.assertNotIn(f'bgcolor="{htmlmail.NAVY}" style="border-radius:6px"', html)   # no second solid button
+
+    def test_site_button_is_solid_when_it_is_the_only_action(self):
+        with mock.patch.dict("os.environ", SITE):
+            a = pipeline.scan(memdb(), SyntheticSource(35.0, "flat"), pm150(), PARAMS, "10:30", send=False).alert
+        self.assertIn(f'bgcolor="{htmlmail.NAVY}" style="border-radius:6px"', a["html"])
+        self.assertNotIn("?act=", a["html"])                         # nothing to answer on a stand-down
+
+    def test_take_profit_note_never_asks_for_a_typed_reply_when_buttons_record_on_the_site(self):
+        with mock.patch.dict("os.environ", SITE):
+            html = htmlmail.alert_html(self.proposal(), "A1", EOD)
+        for s in ("good-till-canceled (GTC)", "$4.05"):
+            self.assertIn(s, html)
+        for banned in ("ACCEPTED", "mailto:", "reply"):
+            self.assertNotIn(banned, html)
+        with mock.patch.dict("os.environ", {k: "" for k in SITE}):
+            self.assertIn("ACCEPTED @ 7.05", htmlmail.alert_html(self.proposal(), "A1", EOD, reply_to="bot@example.com"))
+
+    def test_take_profit_question_sits_above_a_labelled_proposal_with_one_rule_between(self):
+        conn, ch = memdb(), HtmlChannel()
+        a = pipeline.scan(conn, replay(), EMAIL, PARAMS, "13:25", send=False).alert
+        decisions.record(conn, a["alert_id"], "accepted", EOD)
+        store.insert(conn, "tp_check", alert_id=a["alert_id"], market_date="2026-09-28", ts=EOD, quote_ts=EOD, cost=3.95, limit_price=4.05, hit=1)
+        with mock.patch.dict("os.environ", SITE):
+            html = pipeline.scan(conn, replay(MARK_TIME), EMAIL, PARAMS, "13:25", channel=ch, sleep=lambda s: None).alert["html"]
+        top, rest = html.split("Today&#x27;s proposal")
+        self.assertIn("Did your take-profit fill?", top)
+        self.assertEqual((top.count("?act="), rest.count("?act=")), (2, 3))   # It filled / Not filled, then the three answers
+        self.assertNotIn(f"border-bottom:1px solid {htmlmail.LINE}", top.split("Hit your take-profit today")[1])
+
+    def test_no_advice_says_it_is_a_data_problem_and_stand_down_says_the_market(self):
+        na = pipeline.scan(memdb(), SyntheticSource(17.0, age_minutes=31), pm150(), PARAMS, "10:30", send=False).alert
+        sd = pipeline.scan(memdb(), SyntheticSource(35.0, "flat"), pm150(), PARAMS, "10:30", send=False).alert
+        self.assertIn("could not get data it trusts", na["html"])
+        self.assertIn("The market says wait", sd["html"])
+
+
 class SiteButtonTest(unittest.TestCase):
     def test_button_only_with_site_url(self):
         from unittest import mock

@@ -124,19 +124,48 @@ def failures(conn, params: Params, start: date, end: date) -> list[tuple[str, st
     return sorted(out)
 
 
-def weekly(conn, params: Params, end: date, days: int = 7) -> str:
+@dataclass
+class Facts:
+    """What the weekly report says, before it is laid out as text (weekly) or as a card (digest.weekly)."""
+    start: date
+    advisor: list
+    mine: list
+    adv_pnl: float
+    my_pnl: float
+    scans: int
+    proposals: int
+    stand_downs: int
+    no_advice: int
+    delivered: int
+    asked: list
+    missing: list
+    marked: list
+    failures: list
+    scheduled: int
+
+
+def facts(conn, params: Params, end: date, days: int = 7) -> Facts:
     start = end - timedelta(days=days - 1)
     pos = positions(conn, end)
     advisor = [p for p in pos if not p.repeat]
     mine = [p for p in pos if p.taken is not None]
-    adv_pnl = round(sum(p.pnl or 0.0 for p in advisor), 2)
-    my_pnl = round(sum(p.user_pnl or 0.0 for p in mine), 2)
     scans = store.rows(conn, "SELECT outcome, slot FROM scan WHERE market_date BETWEEN ? AND ?", (start.isoformat(), end.isoformat()))
     count = lambda *o: sum(s["outcome"] in o for s in scans)
     delivered = store.rows(conn, """SELECT DISTINCT d.alert_id, a.kind, a.repeat_of FROM delivery d JOIN alert a ON a.alert_id = d.alert_id
                                     WHERE d.status = 'delivered' AND a.market_date BETWEEN ? AND ?""", (start.isoformat(), end.isoformat()))
     asked = [r["alert_id"] for r in delivered if r["kind"] == "proposal" and not r["repeat_of"]]
-    missing = [a for a in asked if decisions.latest(conn, a, end_of_day(end)) is None]
+    return Facts(
+        start=start, advisor=advisor, mine=mine, adv_pnl=round(sum(p.pnl or 0.0 for p in advisor), 2),
+        my_pnl=round(sum(p.user_pnl or 0.0 for p in mine), 2), scans=len(scans), proposals=count("proposal"),
+        stand_downs=count("stand_down"), no_advice=count("stale_data", "feed_failure", "error"), delivered=len(delivered),
+        asked=asked, missing=[a for a in asked if decisions.latest(conn, a, end_of_day(end)) is None],
+        marked=[p for p in advisor if p.worst_mark is not None], failures=failures(conn, params, start, end),
+        scheduled=sum(clock.trading_day(start + timedelta(days=i)) for i in range(days)) * len(params.schedule["slots"]))
+
+
+def weekly(conn, params: Params, end: date, days: int = 7) -> str:
+    f = facts(conn, params, end, days)
+    start, advisor, mine, adv_pnl, my_pnl, asked, missing = f.start, f.advisor, f.mine, f.adv_pnl, f.my_pnl, f.asked, f.missing
 
     lines = [f"STORMGLASS | WEEKLY REPORT | week ending {end.isoformat()}",
              f"Window: {start.isoformat()} to {end.isoformat()} (market dates). Built only from the log; "
@@ -146,8 +175,8 @@ def weekly(conn, params: Params, end: date, days: int = 7) -> str:
              f"P/L to date {_money(adv_pnl)}",
              f"  Your book (proposals you took): {len(mine)} position{'s' * (len(mine) != 1)}, P/L to date {_money(my_pnl)}",
              f"  You minus the advisor: {_money(round(my_pnl - adv_pnl, 2))}",
-             f"  This week: {len(scans)} scans ({count('proposal')} proposals, {count('stand_down')} stand-downs, "
-             f"{count('stale_data', 'feed_failure', 'error')} no advice), {len(delivered)} alert{'s' * (len(delivered) != 1)} delivered",
+             f"  This week: {f.scans} scans ({f.proposals} proposals, {f.stand_downs} stand-downs, "
+             f"{f.no_advice} no advice), {f.delivered} alert{'s' * (f.delivered != 1)} delivered",
              f"  Decisions: {len(asked) - len(missing)} of {len(asked)} new proposals delivered this week have your decision"
              + (f"; missing: {', '.join(missing)}" if missing else "")]
 
@@ -165,7 +194,7 @@ def weekly(conn, params: Params, end: date, days: int = 7) -> str:
         lines.append("  No proposals logged yet.")
 
     lines += ["", "WORST CASE PREDICTED vs REALIZED (how close each position came to its stated worst case)"]
-    marked = [p for p in advisor if p.worst_mark is not None]
+    marked = f.marked
     if marked:
         rows = [["alert", "predicted worst case", "worst daily mark", "reached", "hit"]]
         rows += [[p.alert_id, _money(p.predicted), _money(p.worst_mark),
@@ -185,11 +214,9 @@ def weekly(conn, params: Params, end: date, days: int = 7) -> str:
         lines.append("  No decisions recorded as taken yet.")
 
     lines += ["", "FAILURES AND ANOMALIES THIS WEEK"]
-    fails = failures(conn, params, start, end)
-    if fails:
-        lines += [f"  - {ts} | {kind} | {why}" for ts, kind, why in fails]
+    if f.failures:
+        lines += [f"  - {ts} | {kind} | {why}" for ts, kind, why in f.failures]
     else:
-        n = sum(clock.trading_day(start + timedelta(days=i)) for i in range(days)) * len(params.schedule["slots"])
-        lines.append(f"  No anomalies this week: all {n} scheduled scans ran, nothing failed, and every alert was delivered.")
+        lines.append(f"  No anomalies this week: all {f.scheduled} scheduled scans ran, nothing failed, and every alert was delivered.")
     lines += ["", "Paper P/L from the engine's own marks, not money earned. Model estimates, not investment advice."]
     return "\n".join(lines) + "\n"

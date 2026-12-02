@@ -31,12 +31,32 @@ def smtp_creds() -> dict:
     return _smtp
 
 
+CARD = """<!DOCTYPE html><html><body style="margin:0;padding:0;background-color:#eef1f5">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" bgcolor="#eef1f5"><tr><td align="center" style="padding:24px 10px">
+<table role="presentation" width="440" cellpadding="0" cellspacing="0" style="width:100%;max-width:440px;background-color:#ffffff;border:1px solid #d8dee4;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;color:#1f2328">
+<tr><td bgcolor="#13203a" style="padding:14px 24px;color:#ffffff;font-size:13px;font-weight:700;letter-spacing:3px">STORMGLASS</td></tr>
+<tr><td style="padding:24px 24px 26px 24px">
+<div style="font-size:20px;line-height:26px;font-weight:700">Your sign-in code</div>
+<div style="margin:16px 0 0 0;padding:16px 0;background-color:#f6f8fa;border:1px solid #d8dee4;text-align:center;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:34px;line-height:40px;font-weight:700;letter-spacing:8px">__CODE__</div>
+<div style="margin:16px 0 0 0;font-size:14px;line-height:20px">Type it on the sign-in page. It works for 10 minutes.</div>
+<div style="margin:6px 0 0 0;font-size:12px;line-height:17px;color:#59636e">If you didn't try to sign in, ignore this email. Nobody can get in without the code.</div>
+</td></tr></table></td></tr></table></body></html>"""
+
+
+def code_message(code: str) -> tuple[str, str, str]:
+    """(subject, plain text, HTML) of the sign-in email."""
+    return (f"StormGlass sign-in code: {code}",
+            f"Your StormGlass sign-in code is {code}.\n\nIt works for 10 minutes. If you didn't try to sign in, ignore this email.",
+            CARD.replace("__CODE__", code))
+
+
 def send_code(to: str, code: str) -> None:
     c = smtp_creds()
     msg = EmailMessage()
-    msg["Subject"], msg["From"], msg["To"] = f"StormGlass sign-in code: {code}", c["user"], to
-    msg.set_content(f"Your StormGlass sign-in code is {code}.\n\nIt works for 10 minutes. "
-                    "If you didn't try to sign in, ignore this email.")
+    subject, text, html = code_message(code)
+    msg["Subject"], msg["From"], msg["To"] = subject, c["user"], to
+    msg.set_content(text)
+    msg.add_alternative(html, subtype="html")
     with smtplib.SMTP("smtp.gmail.com", 587, timeout=20) as s:
         s.starttls(context=ssl.create_default_context())
         s.login(c["user"], c["password"])

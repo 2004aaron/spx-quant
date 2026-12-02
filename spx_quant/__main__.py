@@ -272,7 +272,11 @@ def cmd_show(a, params) -> int:
 
 def cmd_report(a, params) -> int:
     end = date.fromisoformat(a.end) if a.end else clock.market_date(clock.now_utc())
-    text = report.weekly(store.connect(a.db), params, end, a.days)
+    conn = store.connect(a.db)
+    text = report.weekly(conn, params, end, a.days)
+    if a.html:
+        Path(a.html).write_text(digest.weekly(conn, params, end, a.days)[2], encoding="utf-8")
+        print(f"wrote {a.html}")
     if a.out:
         Path(a.out).write_text(text, encoding="utf-8")
         print(f"wrote {a.out}")
@@ -399,6 +403,7 @@ def main(argv: list[str] | None = None) -> int:
     q.add_argument("--end", help="last market date of the week (default: today)")
     q.add_argument("--days", type=int, default=7)
     q.add_argument("--out")
+    q.add_argument("--html", help="write the report's email card here")
     q.set_defaults(fn=cmd_report)
 
     q = sub.add_parser("digest")
