@@ -35,6 +35,12 @@ TITLE = f"font-family:{DISPLAY};font-size:26px;line-height:31px;font-weight:600;
 ASK = f"font-family:{DISPLAY};font-size:22px;line-height:27px;font-weight:600;letter-spacing:-.2px;color:{INK}"   # a question above the headline
 FIGURE = f"font-family:{DISPLAY};font-size:20px;line-height:24px;font-weight:600;white-space:nowrap"             # the number at the end of a row
 DISCLAIMER = "Model estimates with tagged assumptions, not investment advice. The engine never places orders."
+# The site's pressure lines on the night sea. Mail clients show no SVG and Gmail is unreliable with background
+# images, so the lines are the rings of one gradient: radii in px, every third one brass, fainter as they widen.
+LINES = "radial-gradient(ellipse 980px 600px at 88% -150px," + ",".join(
+    f"rgba({c},0) {r - 1}px,rgba({c},{a * (1 - i / 18):.2f}) {r}px,rgba({c},0) {r + 1}px"
+    for i, r in enumerate((262, 318, 352, 420, 492, 535, 610, 690, 742, 830, 925, 985, 1090, 1200, 1275, 1400))
+    for c, a in [("242,197,126", .3) if i % 3 == 2 else ("159,192,238", .24)]) + ")"
 
 
 class Raw(str):
@@ -142,7 +148,7 @@ def button(url: str, label: str = "Open StormGlass", quiet: bool = False) -> Raw
 
 def page(badge: str, colour: str, ref: str, title: str, sub: str, parts: list, footer: list[str], preheader: str = "",
          top: list = (), answers: bool = False, below: str = "Today's scan") -> str:
-    """The card every email shares: the name and the email's kind on a night sea, a cream card with the headline
+    """The card every email shares: the name and the email's kind on a night sea with the site's pressure lines, a cream card with the headline
     and the body, then the small print on the sea. `preheader` is the inbox preview line; `top` goes above the
     headline (the end-of-day take-profit question) and `below` labels what follows it; `answers` says the body
     already has answer buttons, so the site link stays a plain link."""
@@ -159,7 +165,7 @@ def page(badge: str, colour: str, ref: str, title: str, sub: str, parts: list, f
            f'{e(preheader)}</div>' if preheader else "") +
         f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0" bgcolor="{PAGE}" '
         f'style="background-color:{PAGE};background-image:linear-gradient(180deg,{BLUE} 0%,{NAVY} 38%,{PAGE} 100%)"><tr>'
-        f'<td align="center" style="padding:26px 12px 34px 12px">'
+        f'<td align="center" style="padding:26px 12px 34px 12px;background-image:{LINES}">'
         f'<table role="presentation" width="640" cellpadding="0" cellspacing="0" style="width:100%;max-width:640px;'
         f'font-family:{FONT};color:{INK};font-size:14px;line-height:20px">'
         f'<tr><td style="padding:0 6px 20px 6px"><table role="presentation" width="100%" cellpadding="0" '
