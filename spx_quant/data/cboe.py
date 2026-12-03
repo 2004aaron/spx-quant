@@ -27,7 +27,6 @@ OCC = re.compile(r"^(?P<root>[A-Z]+)(?P<y>\d{2})(?P<m>\d{2})(?P<d>\d{2})(?P<cp>[
 CURVE = {"vix9d": "VIX9D", "vix": "VIX", "vix3m": "VIX3M", "vix6m": "VIX6M"}
 REQUIRED_CURVE = ("vix", "vix3m")
 REQUIRED_OPTION_FIELDS = ("option", "bid", "ask", "iv", "delta", "open_interest", "volume")
-MULTIPLIER = 100
 
 
 RETRY_STATUS = {429, 500, 502, 503, 504}
@@ -192,10 +191,6 @@ class Chain:
     quote_ts: datetime
     rows: list[dict]
     probe: ProbeResult
-
-    @property
-    def multiplier(self) -> int:
-        return MULTIPLIER
 
 
 def fetch_chain(source, ticker: str, stale_after_minutes: float, min_rows: int = 1,
