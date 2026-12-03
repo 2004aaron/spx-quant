@@ -3,6 +3,10 @@
 The plain-text body stays the logged record and travels as the text alternative; the HTML
 carries the same facts laid out as a card: headline, four key numbers, tables. Mail clients
 drop <style> blocks and class names, so every style is inline and layout is tables.
+
+The look is the site's (cloud/app/page.html): a cream card on a night sea, brass accents, a serif
+for headlines and figures. Mail clients load no web fonts, so each stack names the site's face
+first and then the nearest face a phone or a PC already has.
 """
 from __future__ import annotations
 
@@ -17,12 +21,19 @@ from .alert import CURVE_ORDER, KIND_TITLE, _money
 from .engine import BOOK_NOTE, ScanResult
 from .takeprofit import limit_price
 
-INK, MUTED, LINE, SHADE, PAGE = "#1f2328", "#59636e", "#d8dee4", "#f6f8fa", "#eef1f5"
-NAVY, AMBER, RED, GREEN, BLUE, GOLD = "#13203a", "#d08a52", "#cf222e", "#1a7f37", "#0969da", "#9a6700"
+INK, MUTED, LINE, SHADE, PAGE = "#111c2f", "#636a77", "#e2dac8", "#f4efe3", "#08111f"
+NAVY, AMBER, RED, GREEN, BLUE, GOLD = "#0d1a30", "#cf9141", "#b5371f", "#1b7a4b", "#1d3558", "#8a5718"
+CARD, CREAM, MIST, DIM, RULE, ZEBRA = "#fffdf8", "#f7eedb", "#a9b6cc", "#7385a0", "#cfc5ae", "#faf6ec"
+ON_SEA = {GREEN: "#74d8a6", GOLD: "#f2c57e", MUTED: MIST, BLUE: "#9fc0ee", RED: "#ff9580"}    # badge fills on the night sea
+TINT = {GREEN: "#e4f3ea", RED: "#fbe9e4", GOLD: CREAM, BLUE: "#e6ebf3", MUTED: "#efe8d8"}     # pill fills on the card
 BADGE = {"PROPOSAL": GREEN, "STAND DOWN": GOLD, "NO ADVICE": MUTED, "NO CHANGE": BLUE}
-FONT = "-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif"
-MONO = "ui-monospace,Menlo,Consolas,monospace"
-CAPS = f"font-size:11px;font-weight:600;color:{MUTED};text-transform:uppercase;letter-spacing:.6px"
+FONT = "'Instrument Sans','Avenir Next','Segoe UI',-apple-system,BlinkMacSystemFont,Helvetica,Arial,sans-serif"
+DISPLAY = "Fraunces,'Iowan Old Style','Palatino Linotype',Palatino,Georgia,serif"
+MONO = "'IBM Plex Mono',ui-monospace,Menlo,Consolas,monospace"
+CAPS = f"font-family:{MONO};font-size:11px;font-weight:500;color:{MUTED};text-transform:uppercase;letter-spacing:1.4px"
+TITLE = f"font-family:{DISPLAY};font-size:26px;line-height:31px;font-weight:600;letter-spacing:-.2px;color:{INK}"
+ASK = f"font-family:{DISPLAY};font-size:22px;line-height:27px;font-weight:600;letter-spacing:-.2px;color:{INK}"   # a question above the headline
+FIGURE = f"font-family:{DISPLAY};font-size:20px;line-height:24px;font-weight:600;white-space:nowrap"             # the number at the end of a row
 DISCLAIMER = "Model estimates with tagged assumptions, not investment advice. The engine never places orders."
 
 
@@ -44,24 +55,33 @@ def money(v: float | None, signed: bool = False) -> Raw:
 
 
 def pill(text: str, colour: str) -> Raw:
-    return Raw(f'<span style="display:inline-block;padding:2px 9px;border-radius:10px;background-color:{colour};'
-               f'color:#ffffff;font-size:11px;font-weight:600;letter-spacing:.4px">{e(text)}</span>')
+    """A small tag inside the card: the colour as text on its own pale tint."""
+    return Raw(f'<span style="display:inline-block;padding:3px 9px;border-radius:999px;background-color:{TINT.get(colour, SHADE)};'
+               f'color:{colour};font-family:{MONO};font-size:10px;line-height:14px;font-weight:500;letter-spacing:1px;'
+               f'text-transform:uppercase;vertical-align:2px">{e(text)}</span>')
+
+
+def _badge(text: str, colour: str) -> str:
+    """The email's kind, beside the name on the night sea."""
+    return (f'<span style="display:inline-block;padding:5px 12px;border-radius:999px;background-color:{ON_SEA.get(colour, CREAM)};'
+            f'color:{PAGE};font-family:{MONO};font-size:11px;line-height:14px;font-weight:500;letter-spacing:1.2px">{e(text)}</span>')
 
 
 def section(title: str) -> Raw:
-    return Raw(f'<div style="{CAPS};margin:22px 0 8px 0">{e(title)}</div>')
+    return Raw(f'<div style="{CAPS};margin:26px 0 10px 0">{e(title)}</div>')
 
 
 def tiles(items: list[tuple[str, object, str]]) -> Raw:
     """A row of key numbers: (label, value, small note under it)."""
-    w = 100 // len(items)
-    cells = "".join(
-        f'<td width="{w}%" valign="top" style="padding:12px 10px;border:1px solid {LINE};background-color:{SHADE}">'
-        f'<div style="{CAPS};font-size:10px">{e(label)}</div>'
-        f'<div style="font-size:19px;font-weight:700;line-height:26px">{e(value)}</div>'
-        f'<div style="font-size:11px;color:{MUTED}">{e(note)}</div></td>' for label, value, note in items)
+    w = (100 - 2 * (len(items) - 1)) / len(items)   # tiles share the row, a 2% gap between each
+    gap = '<td width="2%" style="font-size:1px;line-height:1px">&nbsp;</td>'
+    cells = gap.join(
+        f'<td width="{w:g}%" valign="top" bgcolor="{SHADE}" style="padding:13px 10px 12px 10px;border-radius:12px">'
+        f'<div style="{CAPS};font-size:10px;letter-spacing:.6px">{e(label)}</div>'
+        f'<div style="margin:5px 0 0 0;font-family:{DISPLAY};font-size:23px;line-height:28px;font-weight:600;white-space:nowrap">{e(value)}</div>'
+        f'<div style="margin:2px 0 0 0;font-size:12px;line-height:16px;color:{MUTED}">{e(note)}</div></td>' for label, value, note in items)
     return Raw(f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0" '
-               f'style="border-collapse:collapse;margin:16px 0 0 0"><tr>{cells}</tr></table>')
+               f'style="margin:20px 0 0 0"><tr>{cells}</tr></table>')
 
 
 def table(head: list[str], rows: list[list], right: tuple[int, ...] = (), foot: list | None = None, pad: int = 8) -> Raw:
@@ -70,10 +90,10 @@ def table(head: list[str], rows: list[list], right: tuple[int, ...] = (), foot: 
         align = "right" if i in right else "left"
         return f'<{tag} align="{align}" style="padding:7px {pad}px;{extra}">{e(c)}</{tag}>'
     out = [f'<table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;font-size:13px;color:{INK}">',
-           "<tr>" + "".join(cell("th", i, h, f"{CAPS};font-size:10px;border-bottom:2px solid {LINE}")
+           "<tr>" + "".join(cell("th", i, h, f"{CAPS};font-size:10px;letter-spacing:1.1px;border-bottom:1px solid {RULE}")
                             for i, h in enumerate(head)) + "</tr>"]
     for n, r in enumerate(rows):
-        shade = f' bgcolor="{SHADE}"' if n % 2 else ""
+        shade = f' bgcolor="{ZEBRA}"' if n % 2 else ""
         out.append(f"<tr{shade}>" + "".join(cell("td", i, c, f"border-bottom:1px solid {LINE}") for i, c in enumerate(r)) + "</tr>")
     if foot:
         out.append("<tr>" + "".join(cell("td", i, c, "font-weight:700") for i, c in enumerate(foot)) + "</tr>")
@@ -103,8 +123,8 @@ def small(text) -> Raw:
 
 
 def callout(text) -> Raw:
-    return Raw(f'<div style="margin:18px 0 0 0;padding:12px 14px;border-left:4px solid {AMBER};background-color:#fdf6ee;'
-               f'font-size:13px;line-height:19px">{e(text)}</div>')
+    return Raw(f'<div style="margin:20px 0 0 0;padding:14px 16px;border-left:3px solid {AMBER};background-color:{CREAM};'
+               f'border-radius:0 10px 10px 0;font-size:14px;line-height:21px">{e(text)}</div>')
 
 
 def button(url: str, label: str = "Open StormGlass", quiet: bool = False) -> Raw:
@@ -114,40 +134,43 @@ def button(url: str, label: str = "Open StormGlass", quiet: bool = False) -> Raw
         return Raw(f'<p style="margin:18px 0 0 0;font-size:13px"><a href="{escape(url)}" target="_blank" '
                    f'style="color:{NAVY};font-weight:600;text-decoration:underline">{e(label)}</a>'
                    f'<span style="color:{MUTED}">&nbsp; your portfolio and settings</span></p>')
-    return Raw(f'<table role="presentation" cellpadding="0" cellspacing="0" style="margin:22px 0 0 0"><tr>'
-               f'<td bgcolor="{NAVY}" style="border-radius:6px"><a href="{escape(url)}" target="_blank" '
-               f'style="display:inline-block;padding:11px 22px;font-size:14px;font-weight:600;color:#ffffff;'
-               f'text-decoration:none;border-radius:6px">{e(label)}</a></td></tr></table>')
+    return Raw(f'<table role="presentation" cellpadding="0" cellspacing="0" style="margin:24px 0 0 0"><tr>'
+               f'<td bgcolor="{NAVY}" style="border-radius:10px"><a href="{escape(url)}" target="_blank" '
+               f'style="display:inline-block;padding:13px 24px;font-size:15px;font-weight:600;color:{CREAM};'
+               f'text-decoration:none;border-radius:10px">{e(label)}</a></td></tr></table>')
 
 
 def page(badge: str, colour: str, ref: str, title: str, sub: str, parts: list, footer: list[str], preheader: str = "",
          top: list = (), answers: bool = False, below: str = "Today's scan") -> str:
-    """The card every email shares: navy band, headline, body, small print. `preheader` is the inbox preview line;
-    `top` goes above the headline (the end-of-day take-profit question) and `below` labels what follows it;
-    `answers` says the body already has answer buttons, so the site link stays a plain link."""
-    lead = ("".join(e(x) for x in top) + f'<div style="{CAPS};margin:30px 0 10px 0;padding:14px 0 0 0;'
-            f'border-top:2px solid {INK}">{e(below)}</div>') if top else ""
+    """The card every email shares: the name and the email's kind on a night sea, a cream card with the headline
+    and the body, then the small print on the sea. `preheader` is the inbox preview line; `top` goes above the
+    headline (the end-of-day take-profit question) and `below` labels what follows it; `answers` says the body
+    already has answer buttons, so the site link stays a plain link."""
+    lead = ("".join(e(x) for x in top) + f'<div style="{CAPS};margin:30px 0 12px 0;padding:16px 0 0 0;'
+            f'border-top:1px solid {RULE}">{e(below)}</div>') if top else ""
     foot = "".join(f'<div style="margin:0 0 3px 0">{e(x)}</div>' for x in footer)
     site = os.environ.get("STORMGLASS_SITE_URL", "").strip()
     if site:
         parts = [*parts, button(site, quiet=answers or bool(top))]
     return (
-        f'<!DOCTYPE html><html><body style="margin:0;padding:0;background-color:{PAGE}">'
+        f'<!DOCTYPE html><html><head><meta name="color-scheme" content="light"><meta name="supported-color-schemes" content="light">'
+        f'</head><body style="margin:0;padding:0;background-color:{PAGE}">'
         + (f'<div style="display:none;max-height:0;overflow:hidden;font-size:1px;line-height:1px;color:{PAGE}">'
            f'{e(preheader)}</div>' if preheader else "") +
-        f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0" bgcolor="{PAGE}"><tr>'
-        f'<td align="center" style="padding:24px 10px">'
+        f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0" bgcolor="{PAGE}" '
+        f'style="background-color:{PAGE};background-image:linear-gradient(180deg,{BLUE} 0%,{NAVY} 38%,{PAGE} 100%)"><tr>'
+        f'<td align="center" style="padding:26px 12px 34px 12px">'
         f'<table role="presentation" width="640" cellpadding="0" cellspacing="0" style="width:100%;max-width:640px;'
-        f'background-color:#ffffff;border:1px solid {LINE};font-family:{FONT};color:{INK};font-size:14px;line-height:20px">'
-        f'<tr><td bgcolor="{NAVY}" style="padding:14px 24px"><table role="presentation" width="100%" cellpadding="0" '
-        f'cellspacing="0"><tr><td style="color:#ffffff;font-size:13px;font-weight:700;letter-spacing:3px">STORMGLASS</td>'
-        f'<td align="right">{pill(badge, colour)}</td></tr></table></td></tr>'
-        f'<tr><td style="padding:22px 24px 24px 24px">{lead}'
-        f'<div style="font-size:22px;line-height:28px;font-weight:700">{e(title)}</div>'
-        f'<div style="margin:4px 0 0 0;font-size:14px;color:{MUTED}">{e(sub)}</div>'
+        f'font-family:{FONT};color:{INK};font-size:14px;line-height:20px">'
+        f'<tr><td style="padding:0 6px 20px 6px"><table role="presentation" width="100%" cellpadding="0" '
+        f'cellspacing="0"><tr><td style="font-family:{MONO};color:{CREAM};font-size:13px;font-weight:500;letter-spacing:4.4px">STORMGLASS</td>'
+        f'<td align="right">{_badge(badge, colour)}</td></tr></table></td></tr>'
+        f'<tr><td bgcolor="{CARD}" style="padding:30px 26px 30px 26px;background-color:{CARD};border-radius:14px">{lead}'
+        f'<div style="{TITLE}">{e(title)}</div>'
+        f'<div style="margin:6px 0 0 0;font-size:15px;line-height:22px;color:{MUTED}">{e(sub)}</div>'
         + "".join(e(x) for x in parts) +
-        f'</td></tr><tr><td style="padding:14px 24px;border-top:1px solid {LINE};background-color:{SHADE};font-size:11px;'
-        f'line-height:16px;color:{MUTED}"><div style="margin:0 0 3px 0;font-family:{MONO}">{e(ref)}</div>{foot}</td></tr>'
+        f'</td></tr><tr><td style="padding:18px 6px 0 6px;font-size:11px;'
+        f'line-height:16px;color:{DIM}"><div style="margin:0 0 4px 0;font-family:{MONO};color:{MIST}">{e(ref)}</div>{foot}</td></tr>'
         f'</table></td></tr></table></body></html>')
 
 
@@ -176,8 +199,8 @@ def _order(c) -> Raw:
         quote = f'<span style="font-family:{MONO}">{e(l.sym)}</span>&nbsp; bid {l.bid:.2f} / ask {l.ask:.2f}'
         rows.append(f'<tr><td style="padding:12px 0;border-bottom:1px solid {LINE};font-size:16px">{what}'
                     f'<div style="margin:3px 0 0 0;font-size:11px;color:{MUTED}">{quote}</div></td>'
-                    f'<td align="right" valign="top" style="padding:12px 0;border-bottom:1px solid {LINE};font-size:16px">'
-                    f'<strong>{l.mid:.2f}</strong><div style="font-size:11px;color:{MUTED}">price</div></td></tr>')
+                    f'<td align="right" valign="top" style="padding:12px 0;border-bottom:1px solid {LINE}">'
+                    f'<div style="{FIGURE}">{l.mid:.2f}</div><div style="font-size:11px;color:{MUTED}">price</div></td></tr>')
     return Raw(f'<table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse">{"".join(rows)}</table>')
 
 
@@ -211,7 +234,7 @@ def _zone(res: ScanResult) -> list:
     cells, edge, marks = [], lo, []
     for stop, good in zones:
         end = hi if stop is None else stop
-        cells.append(f'<td width="{pct(end) - pct(edge)}%" height="10" bgcolor="{GREEN if good else "#f2c4c4"}" '
+        cells.append(f'<td width="{pct(end) - pct(edge)}%" height="10" bgcolor="{GREEN if good else "#efc4b8"}" '
                      f'style="font-size:1px;line-height:1px">&nbsp;</td>')
         edge = end
     at = pct(now)
@@ -225,10 +248,10 @@ def _zone(res: ScanResult) -> list:
 
 
 def _button(label: str, href: str, solid: bool) -> str:
-    style = (f"background-color:{GREEN};color:#ffffff;border:1px solid {GREEN}" if solid
-             else f"background-color:#ffffff;color:{INK};border:1px solid #b6bec8")
-    return (f'<td style="padding:0 8px 8px 0"><a href="{e(href)}" style="display:inline-block;padding:10px 14px;white-space:nowrap;'
-            f'border-radius:6px;font-size:15px;font-weight:600;text-decoration:none;{style}">{e(label)}</a></td>')
+    style = (f"background-color:{NAVY};color:{CREAM};border:1px solid {NAVY}" if solid
+             else f"background-color:{CARD};color:{INK};border:1px solid {RULE}")
+    return (f'<td style="padding:0 8px 8px 0"><a href="{e(href)}" style="display:inline-block;padding:11px 16px;white-space:nowrap;'
+            f'border-radius:10px;font-size:15px;font-weight:600;text-decoration:none;{style}">{e(label)}</a></td>')
 
 
 def answers(aid: str, choices: list[tuple[str, str, bool]], reply_to: str | None) -> str | None:
