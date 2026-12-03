@@ -1,5 +1,4 @@
 """HTML email bodies: same facts as the plain text, inline styles only, nothing about other positions."""
-import os
 import unittest
 from datetime import timedelta
 from unittest import mock
