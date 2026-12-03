@@ -31,15 +31,15 @@ def smtp_creds() -> dict:
     return _smtp
 
 
-CARD = """<!DOCTYPE html><html><body style="margin:0;padding:0;background-color:#eef1f5">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" bgcolor="#eef1f5"><tr><td align="center" style="padding:24px 10px">
-<table role="presentation" width="440" cellpadding="0" cellspacing="0" style="width:100%;max-width:440px;background-color:#ffffff;border:1px solid #d8dee4;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;color:#1f2328">
-<tr><td bgcolor="#13203a" style="padding:14px 24px;color:#ffffff;font-size:13px;font-weight:700;letter-spacing:3px">STORMGLASS</td></tr>
-<tr><td style="padding:24px 24px 26px 24px">
-<div style="font-size:20px;line-height:26px;font-weight:700">Your sign-in code</div>
-<div style="margin:16px 0 0 0;padding:16px 0;background-color:#f6f8fa;border:1px solid #d8dee4;text-align:center;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:34px;line-height:40px;font-weight:700;letter-spacing:8px">__CODE__</div>
-<div style="margin:16px 0 0 0;font-size:14px;line-height:20px">Type it on the sign-in page. It works for 10 minutes.</div>
-<div style="margin:6px 0 0 0;font-size:12px;line-height:17px;color:#59636e">If you didn't try to sign in, ignore this email. Nobody can get in without the code.</div>
+CARD = """<!DOCTYPE html><html><head><meta name="color-scheme" content="light"><meta name="supported-color-schemes" content="light"></head><body style="margin:0;padding:0;background-color:#08111f">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" bgcolor="#08111f" style="background-color:#08111f;background-image:linear-gradient(180deg,#1d3558 0%,#0d1a30 38%,#08111f 100%)"><tr><td align="center" style="padding:26px 12px 34px 12px">
+<table role="presentation" width="440" cellpadding="0" cellspacing="0" style="width:100%;max-width:440px;font-family:'Instrument Sans','Avenir Next','Segoe UI',-apple-system,BlinkMacSystemFont,Helvetica,Arial,sans-serif;color:#111c2f">
+<tr><td style="padding:0 6px 20px 6px;font-family:'IBM Plex Mono',ui-monospace,Menlo,Consolas,monospace;color:#f7eedb;font-size:13px;font-weight:500;letter-spacing:4.4px">STORMGLASS</td></tr>
+<tr><td bgcolor="#fffdf8" style="padding:30px 26px 30px 26px;background-color:#fffdf8;border-radius:14px">
+<div style="font-family:Fraunces,'Iowan Old Style','Palatino Linotype',Palatino,Georgia,serif;font-size:26px;line-height:31px;font-weight:600;letter-spacing:-.2px">Your sign-in code</div>
+<div style="margin:18px 0 0 0;padding:18px 0;background-color:#f4efe3;border-radius:12px;text-align:center;font-family:'IBM Plex Mono',ui-monospace,Menlo,Consolas,monospace;font-size:34px;line-height:40px;font-weight:500;letter-spacing:10px">__CODE__</div>
+<div style="margin:18px 0 0 0;font-size:15px;line-height:22px">Type it on the sign-in page. It works for 10 minutes.</div>
+<div style="margin:6px 0 0 0;font-size:12px;line-height:17px;color:#636a77">If you didn't try to sign in, ignore this email. Nobody can get in without the code.</div>
 </td></tr></table></td></tr></table></body></html>"""
 
 
