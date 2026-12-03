@@ -123,7 +123,7 @@ def scan(conn, source, profile: Profile, params: Params, slot: str | None = None
             text = "\n".join([first, "", "TAKE-PROFIT: DID IT FILL?", *lines, rest.lstrip("\n")])
             n = len(touches)
             subject = subject.replace("] ", f"] {n} take-profit{'s' * (n != 1)} to confirm · ", 1)
-            top = [htmlmail.Raw(f'<div style="font-size:20px;line-height:26px;font-weight:700">Did your take-profit fill?</div>'
+            top = [htmlmail.Raw(f'<div style="{htmlmail.ASK}">Did your take-profit fill?</div>'
                                 f'<div style="margin:4px 0 0 0;font-size:14px;color:{htmlmail.MUTED}">Tap the answer that matches '
                                 f'your broker.</div>')] + top
     try:
