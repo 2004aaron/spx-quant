@@ -21,7 +21,7 @@ import os
 import re
 import secrets
 import tempfile
-from datetime import date, datetime, timezone
+from datetime import datetime, timezone
 from decimal import Decimal
 from pathlib import Path
 
