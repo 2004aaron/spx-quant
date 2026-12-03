@@ -4,7 +4,7 @@ Sailors read a storm glass before leaving port. StormGlass reads the market's we
 before you sell index options.
 
 It's a regime-aware advisory engine for self-directed SPX / XSP option sellers. It
-reads delayed Cboe data, classifies the volatility regime from the VIX term structure,
+reads real-time tastytrade quotes, classifies the volatility regime from the VIX term structure,
 builds and sizes candidate short-premium positions against your account profile, and
 either gives you a specific proposal with its risk numbers or says **STAND DOWN** with
 the reasons. It never places an order.
@@ -63,9 +63,9 @@ on and two timestamps, the investor answers by replying, and the log feeds a dai
 a Monday email. It ran on a schedule from October 30 for two users at once: the pilot, and an
 autonomous paper account ($250,000 Reg-T) that takes every proposal and closes at the 50% profit target.
 
-One change from the proposal: the scans run on GitHub Actions with an encrypted log in a private
-runner repo, started on time by cron-job.org, instead of a rented VM with cron
-([`docs/operations.md`](docs/operations.md)).
+One change from the proposal: at Beta the scans ran on GitHub Actions with an encrypted log in a private
+runner repo, started on time by cron-job.org, instead of a rented VM with cron. Since December 2 they run
+on AWS Lambda, started by EventBridge Scheduler ([`docs/operations.md`](docs/operations.md)).
 
 ### Beta key results (October 30 to November 13)
 
@@ -99,7 +99,7 @@ Python 3.11 or newer. No third-party packages, no install step.
 ```bash
 git clone https://github.com/2004aaron/spx-quant.git
 cd spx-quant
-python -m unittest discover -s tests -t . -v        # 235 tests, about 18 seconds
+python -m unittest discover -s tests -t . -v        # 305 tests, under a minute
 
 python -m spx_quant profile set --net-liq 150000 --margin portfolio --bp-cap 0.08 --max-worst-case 0.05
 python -m spx_quant profile show
@@ -117,7 +117,9 @@ Global options go before the command: `--profile PATH`, `--db PATH`, `--params P
 Each user gets their own profile and database; two users can scan at the same time
 (see "Two users at once" in [`docs/operations.md`](docs/operations.md)).
 
-Outside market hours the live feed is stale and `scan` answers NO ADVICE. To see a
+A live `scan` reads tastytrade when `TASTYTRADE_CLIENT_SECRET` and `TASTYTRADE_REFRESH_TOKEN` are set.
+Without them it falls back to Cboe's delayed feed, which has refused requests since November 20.
+Outside market hours the feed is stale and `scan` answers NO ADVICE. To see a
 full proposal any time, replay the recorded September 28 close:
 
 ```bash
@@ -135,19 +137,30 @@ spx_quant/
   __main__.py      CLI
   profile.py       account profile                                US-01
   regime.py        classifier and stand-down gate                 US-02, US-04
-  data/cboe.py     live feed, replay, freshness check             US-06
+  data/tastytrade.py  live quotes (real-time REST)                US-06
+  data/cboe.py     payload parser, replay, freshness check        US-06
+  data/vixcalc.py  VIX3M from SPX options by Cboe's VIX method
   strategies.py    strangle, naked put, put vertical builders     US-03
   trend.py         SPX 50-day vs 200-day filter (rules v2)        US-03
   margin.py        Reg-T and portfolio-margin buying power        US-03
   sizing.py        inclusive BP cap, delta:theta guardrail        US-01, US-03
+  greeks.py        Black-Scholes pricing and greeks
   analytics.py     risk block                                     US-05
   engine.py        one scan, pure: returns a ScanResult
   alert.py         alert id and plain-text output                 US-03 to US-06, QR-6
   htmlmail.py      HTML body of each email (card layout)          US-07
+  notify.py        delivery: email over SMTP or Discord           US-07
+  outbox.py        queued Gmail route for alerts                  US-07
+  actions.py       signed one-tap answers from email buttons      US-10
+  decisions.py     the investor's decision on each proposal       US-10, US-13
+  mark.py          daily marks at the closing quotes              US-09
+  takeprofit.py    take-profit by GTC order: checks and closes
+  report.py        weekly report                                  US-11, US-12
   digest.py        Monday outlook, end-of-day and Friday close    issue #63
   store.py         append-only SQLite scan log                    A-KR1, A-KR2
   pipeline.py      scan -> log
   kr.py            key-result checks, Alpha to RC                 section 6
+  params.py        tagged parameter loading
   synthetic.py     synthetic boards for tests and A-KR3
   clock.py         Eastern/Pacific time and the NYSE calendar without tzdata
 config/params.toml every parameter with a validation tag and a source

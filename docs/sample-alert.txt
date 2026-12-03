@@ -1,56 +1,55 @@
-STORMGLASS | PROPOSAL | 2026-09-28-2026-11-13
+STORMGLASS | PROPOSAL | 2026-09-28-2026-11-30
 Output: 2026-09-28 13:25 PT
 Data as of: 2026-09-28 13:14 PT (10 min old, replay cboe-2026-09-28-close.json.gz)
 
 MARKET
   SPX 7,683.69   VIX9D 14.39   VIX 16.07   VIX3M 18.23   VIX6M 20.25
   Regime: contango / normal (slope +0.134)
+  Trend: unknown (replay cboe-2026-09-28-close.json.gz has no price history)
 
-PROPOSAL: strangle on XSP, expires 2026-11-13 (46 DTE)
-  SELL 1 XSP261113C00805000  call 805  bid 2.54  ask 2.79  mid 2.67  IV 11.7%  delta +0.165
-  SELL 1 XSP261113P00725000  put 725  bid 4.24  ask 4.49  mid 4.37  IV 18.4%  delta -0.161
-  Credit: $703 total (1 x $703.00 per lot at mid; natural $678.00, far $728.00)
-  Buying power: $6,243.18 of $12,000.00 cap (1 x $6,243.18, portfolio margin)
-  Delta:theta: 1:58.9 within the 1:2 limit (delta -0.37 SPY deltas, theta $21.81/day per lot)
-  Worst-case limit: $3,934.67 of $7,500.00 (5% of net liq; 1 x $3,934.67 stress loss per lot)
+PROPOSAL: strangle on XSP, expires 2026-11-30 (63 DTE)
+  SELL 1 XSP261130C00811000  call 811  bid 2.98  ask 3.20  mid 3.09  IV 11.5%  delta +0.166
+  SELL 1 XSP261130P00717000  put 717  bid 4.97  ask 5.19  mid 5.08  IV 18.7%  delta -0.158
+  Credit: $817 total (1 x $817.00 per lot at mid; natural $795.00, far $839.00)
+  Buying power: $5,428.73 of $12,000.00 cap (1 x $5,428.73, portfolio margin)
+  Delta:theta: 1:22.7 within the 1:2 limit (delta -0.82 SPY deltas, theta $18.62/day per lot)
+  Worst-case limit: $3,762.26 of $7,500.00 (5% of net liq; 1 x $3,762.26 stress loss per lot)
+  Sized down from 2 to 1 lot so the worst case stays inside the limit; buying power alone would allow 2.
+
+TAKE PROFIT: after your fill, place a GTC buy-to-close for the whole order at 4.05 (half the credit; half your fill credit if it differs).
 
 RISK (model estimates for 1 lot)
-  Probability of profit: 79.8%
-  Expected value: $59
-  Expected annual return on buying power: 7.6%
-  Worst case (stress: index -10%, volatility +10 points): -$3,935 = 3% of net liquidation
-  Average of the worst 5% (CVaR 5%): -$5,846
-  Average of the worst 1% (CVaR 1%): -$9,440
-  Max profit: $703
+  Probability of profit: 79.4%
+  Expected value: $68
+  Expected annual return on buying power: 7.3%
+  Worst case (stress: index -10%, volatility +10 points): -$3,762 = 3% of net liquidation
+  Average of the worst 5% (CVaR 5%): -$6,354
+  Average of the worst 1% (CVaR 1%): -$9,695
+  Max profit: $817
   Max loss: unlimited (naked short option)
-  Breakevens at expiration: 717.97 / 812.03
-  Stress, instant index move: -20% -$9,970 | -10% -$2,998 | -5% -$801 | +5% -$1,030 | +10% -$3,891
-  Implied crash rate: 0.121 per year (the crash frequency this premium pays for, before any volatility risk premium)
+  Breakevens at expiration: 708.83 / 819.17
+  Stress, instant index move: -20% -$8,974 | -10% -$2,533 | -5% -$658 | +5% -$922 | +10% -$3,512
+  Implied crash rate: 0.123 per year (the crash frequency this premium pays for, before any volatility risk premium)
 
 ASSUMPTIONS
   Model estimates, held to expiration, settled at intrinsic value. Index lognormal at realized
-  vol 12.5% (ATM IV 13.9% less a 10% volatility risk premium), drift 4.0%/yr, plus a -15% crash
+  vol 12.4% (ATM IV 13.8% less a 10% volatility risk premium), drift 4.0%/yr, plus a -15% crash
   arriving 0.25 times per year. Worst case is a stress test: index -10% at once with volatility
   up 10 points. Input tags: vrp_haircut unvalidated, crash_prob_annual unvalidated, crash_size
   unvalidated, rate unvalidated, worst_case_move unvalidated, worst_case_vol_points unvalidated.
 
 RANKING (expected annual return on buying power; best first)
-  1. strangle XSP 11/13 -805C -725P x1: 7.6%/yr on BP, EV $59, POP 80%, worst case -$3,935
-  Ranked first because it has the highest expected annual return on buying power (7.6%).
+  1. strangle XSP 11/30 -811C -717P x1: 7.3%/yr on BP, EV $68, POP 79%, worst case -$3,762
+  Ranked first because it has the highest expected annual return on buying power (7.3%).
 
-To record your decision, reply with ACCEPTED, DECLINED or MODIFIED <contracts> as the first word (for example: modified 1). Later, reply CLOSED if you exit early.
+To record your decision, reply with ACCEPTED, DECLINED or MODIFIED <contracts> as the first word (for example: modified 1), and your fill price after @ if you like (accepted @ 7.05). Later, reply CLOSED if you exit early.
 
 CONSIDERED, NOT PROPOSED
-  - strangle SPX 11/13 -8050C -7250P: worst case $39,359.86 per lot is over the $7,500.00 limit (5% of $150,000); needs $62,456.41 of buying power per lot; cap is $12,000.00 (8% of $150,000, portfolio)
-  - naked put SPX 11/13 -7250P: worst case $41,453.85 per lot is over the $7,500.00 limit (5% of $150,000); needs $65,173.75 of buying power per lot; cap is $12,000.00 (8% of $150,000, portfolio); delta:theta 1:0.7 breaks the 1:2 limit (delta +160.60 SPY deltas, theta $118.24/day per lot)
-  - iron condor SPX 11/13 -8050C +8100C +7200P -7250P: delta:theta 1:1.1 breaks the 1:2 limit (delta -19.00 SPY deltas, theta $21.25/day per lot)
-  - put vertical SPX 11/13 +7375P -7425P: delta:theta 1:0.1 breaks the 1:2 limit (delta +27.50 SPY deltas, theta $2.86/day per lot)
-  - naked put XSP 11/13 -725P: delta:theta 1:0.7 breaks the 1:2 limit (delta +16.08 SPY deltas, theta $11.84/day per lot)
-  - iron condor XSP 11/13 -805C +810C +720P -725P: delta:theta 1:1.1 breaks the 1:2 limit (delta -1.91 SPY deltas, theta $2.18/day per lot)
-  - put vertical XSP 11/13 +740P -745P: delta:theta 1:0.1 breaks the 1:2 limit (delta +2.89 SPY deltas, theta $0.20/day per lot)
+  - strangle SPX 11/30 -8120C -7175P: worst case $37,963.80 per lot is over the $7,500.00 limit (5% of $150,000); needs $54,826.99 of buying power per lot; cap is $12,000.00 (8% of $150,000, portfolio)
 
 NOTES
+  - Naked put, put vertical not offered: the trend could not be read (replay cboe-2026-09-28-close.json.gz has no price history).
   - SPX could not be sized for this account; using XSP
 
-Parameters: 47 unvalidated, 2 unvalidated: partially supported, 1 unvalidated: tested, not supported, 3 validated
+Parameters: 40 unvalidated, 12 unvalidated: partially supported, 3 validated
 Model estimates with tagged assumptions, not investment advice. The engine never places orders.

@@ -134,10 +134,6 @@ def _row(p: Position, risk: bool) -> list[str]:
 TARGET = 0.5   # the exit: half the credit captured
 
 
-def _days(n: int) -> str:
-    return "today" if n == 0 else f"in {n} day{'s' * (n != 1)}"
-
-
 def _progress(p: Position) -> str:
     """A thin bar of the way to the profit target; red when the position is under water."""
     if p.pct is None:

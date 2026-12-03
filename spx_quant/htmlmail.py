@@ -106,14 +106,6 @@ def table(head: list[str], rows: list[list], right: tuple[int, ...] = (), foot: 
     return Raw("".join(out) + "</table>")
 
 
-def pairs(rows: list[tuple[str, str]]) -> Raw:
-    """Label on the left, value on the right."""
-    body = "".join(f'<tr><td valign="top" style="padding:6px 12px 6px 0;color:{MUTED};border-bottom:1px solid {LINE}" width="42%">'
-                   f'{e(k)}</td><td valign="top" style="padding:6px 0;border-bottom:1px solid {LINE}">{red(v)}</td></tr>'
-                   for k, v in rows)
-    return Raw(f'<table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;font-size:13px">{body}</table>')
-
-
 def bullets(items: list[str], small: bool = False) -> Raw:
     style = f"font-size:12px;color:{MUTED}" if small else "font-size:13px"
     return Raw(f'<ul style="margin:0;padding:0 0 0 18px;{style}">'
@@ -237,7 +229,7 @@ def _zone(res: ScanResult) -> list:
                 f"before you lose money.")
     lo, hi = min(be + [now]) * 0.97, max(be + [now]) * 1.03
     pct = lambda x: max(1, round((x - lo) / (hi - lo) * 100))
-    cells, edge, marks = [], lo, []
+    cells, edge = [], lo
     for stop, good in zones:
         end = hi if stop is None else stop
         cells.append(f'<td width="{pct(end) - pct(edge)}%" height="10" bgcolor="{GREEN if good else "#efc4b8"}" '

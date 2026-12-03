@@ -38,7 +38,7 @@ import math
 from datetime import date
 from pathlib import Path
 
-from benchmark import (OCC, RULES, TARGET_DELTA, TARGET_DTE, DTE_WINDOW, PROFIT_TARGET, MAX_FILL_COST, DELTA_TOL,
+from benchmark import (RULES, TARGET_DELTA, TARGET_DTE, DTE_WINDOW, PROFIT_TARGET, MAX_FILL_COST, DELTA_TOL,
                        MULTIPLIER, append, dte, history_text, load, nearest, regime_read, trend_read, vix_curve)
 import benchmark
 
