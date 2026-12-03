@@ -10,6 +10,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "cloud" / "app"))
 import auth  # noqa: E402
+from spx_quant import htmlmail  # noqa: E402
 
 HAVE_MOTO = all(importlib.util.find_spec(m) for m in ("boto3", "moto"))
 
@@ -52,6 +53,7 @@ class CodeTest(unittest.TestCase):
             self.assertIn("482913", body)
             self.assertIn("10 minutes", body)
         self.assertIn("STORMGLASS", html)
+        self.assertIn(htmlmail.LINES, html)   # the same sea as every other email
         for banned in ("<style", "class=", "<script", "__CODE__"):
             self.assertNotIn(banned, html)
         with mock.patch.object(auth, "smtp_creds", return_value={"user": "bot@example.com", "password": "x"}), \
