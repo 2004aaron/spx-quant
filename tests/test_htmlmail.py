@@ -51,6 +51,10 @@ class ProposalHtmlTest(unittest.TestCase):
         for banned in ("<style", "class=", "<script", "background:"):
             self.assertNotIn(banned, self.html)
 
+    def test_the_night_sea_carries_the_sites_pressure_lines_without_an_image(self):
+        self.assertIn(f"background-image:{htmlmail.LINES}", self.html)
+        self.assertNotIn("url(", self.html)
+
     def test_the_email_goes_out_with_both_bodies_and_the_text_stays_the_record(self):
         subject, body, html = self.ch.sent[0]
         self.assertEqual((body, html), (self.alert["text"], self.html))
