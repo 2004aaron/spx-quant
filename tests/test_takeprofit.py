@@ -113,7 +113,7 @@ class TakeProfitTest(unittest.TestCase):
         self.assertIn("1 take-profit to confirm", a["subject"])
         self.assertTrue(a["text"].startswith("STORMGLASS |"))
         self.assertIn("TAKE-PROFIT: DID IT FILL?", a["text"])
-        self.assertLess(a["html"].index("Did your take-profit fill?"), a["html"].index("font-size:22px"))
+        self.assertLess(a["html"].index("Did your take-profit fill?"), a["html"].index("font-size:26px"))
         morning = pipeline.scan(self.conn, PatchedSource(pt(29, 10, 30), quote_et="2026-09-29T13:20:00"), pm150(), PARAMS,
                                 "10:30", send=False).alert
         self.assertNotIn("take-profit", morning["subject"])

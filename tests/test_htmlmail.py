@@ -123,12 +123,12 @@ class OneMainActionTest(unittest.TestCase):
             html = htmlmail.alert_html(self.proposal(), "A1", EOD)
         self.assertEqual(html.count("https://x.example/?act="), 3)   # I took it, I passed, Took fewer
         self.assertIn('href="https://x.example/"', html)
-        self.assertNotIn(f'bgcolor="{htmlmail.NAVY}" style="border-radius:6px"', html)   # no second solid button
+        self.assertNotIn(f'bgcolor="{htmlmail.NAVY}" style="border-radius:10px"', html)   # no second solid button
 
     def test_site_button_is_solid_when_it_is_the_only_action(self):
         with mock.patch.dict("os.environ", SITE):
             a = pipeline.scan(memdb(), SyntheticSource(35.0, "flat"), pm150(), PARAMS, "10:30", send=False).alert
-        self.assertIn(f'bgcolor="{htmlmail.NAVY}" style="border-radius:6px"', a["html"])
+        self.assertIn(f'bgcolor="{htmlmail.NAVY}" style="border-radius:10px"', a["html"])
         self.assertNotIn("?act=", a["html"])                         # nothing to answer on a stand-down
 
     def test_take_profit_note_never_asks_for_a_typed_reply_when_buttons_record_on_the_site(self):

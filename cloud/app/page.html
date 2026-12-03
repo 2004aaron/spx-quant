@@ -28,7 +28,7 @@
   }
   * { box-sizing:border-box; }
   html { -webkit-text-size-adjust:100%; }
-  body { margin:0; min-height:100vh; background:var(--sea-9); color:var(--ink); font:16px/1.5 var(--text); -webkit-font-smoothing:antialiased; }
+  body { margin:0; min-height:100vh; display:flex; flex-direction:column; background:var(--sea-9); color:var(--ink); font:16px/1.5 var(--text); -webkit-font-smoothing:antialiased; }
   [hidden] { display:none !important; }
   button, input, select { font:inherit; color:inherit; }
   button { cursor:pointer; }
@@ -58,13 +58,16 @@
   .ghost { background:none; border:1px solid #ffffff3a; color:var(--cream); padding:7px 14px; border-radius:999px; font-size:14px; transition:border-color .2s, background .2s; }
   .ghost:hover { border-color:var(--brass-hi); background:#ffffff0d; }
 
-  main { position:relative; z-index:1; }
+  /* The page is a column as tall as the window, so the paper sheet always runs down to the footer. */
+  main { position:relative; z-index:1; flex:1 0 auto; display:flex; flex-direction:column; }
+  main > section { flex:1 0 auto; width:100%; }
+  #view-portfolio, #view-settings { display:flex; flex-direction:column; }
   .eyebrow { margin:0; font:500 12px/1.4 var(--mono); letter-spacing:.16em; text-transform:uppercase; color:var(--brass-hi); }
 
   /* Signed out: the pitch on the sky, the door beside it */
   .gate { display:grid; grid-template-columns:1.15fr minmax(340px, 440px); gap:64px; align-items:center; min-height:calc(100vh - 72px - 72px); padding-top:24px; padding-bottom:56px; }
-  .mega { margin:18px 0 0; font:300 clamp(2.9rem, 6.4vw, 5.6rem)/.98 var(--display); letter-spacing:-.025em; color:var(--cream); }
-  .mega em { font-style:normal; font-weight:650; color:var(--brass-hi); }
+  .mega { margin:18px 0 0; font:300 clamp(2.2rem, calc((min(100vw, 1120px) - 560px) / 7.6), 4.6rem)/.98 var(--display); letter-spacing:-.025em; color:var(--cream); }
+  .mega em { display:block; white-space:nowrap; font-style:normal; font-weight:650; color:var(--brass-hi); }
   .lede { max-width:34rem; margin:26px 0 0; font-size:18px; line-height:1.55; color:var(--mist); }
   .facts { display:flex; flex-wrap:wrap; gap:12px 34px; margin:38px 0 0; padding:22px 0 0; list-style:none; border-top:1px solid #ffffff22; }
   .facts li { font:500 12px/1.5 var(--mono); letter-spacing:.1em; text-transform:uppercase; color:var(--mist); }
@@ -103,7 +106,7 @@
   @keyframes pop { from { transform:scale(.4); opacity:0; } }
 
   /* Signed in: a headline band on the sky, then the paper sheet */
-  .band { padding-top:30px; padding-bottom:104px; color:var(--cream); }
+  .band { width:100%; padding-top:30px; padding-bottom:104px; color:var(--cream); }
   .band-top { display:flex; align-items:center; gap:16px; flex-wrap:wrap; }
   .hero-num { margin:26px 0 0; font:300 clamp(4rem, 12.5vw, 8.2rem)/.92 var(--display); letter-spacing:-.035em; font-variant-numeric:lining-nums; }
   .hero-num.pos { color:var(--gain-d); } .hero-num.neg { color:var(--loss-d); }
@@ -113,7 +116,7 @@
   .seg button { border:0; background:none; color:var(--mist); font-size:14px; font-weight:500; padding:7px 15px; border-radius:999px; transition:color .2s, background .2s; }
   .seg button.on { background:var(--cream); color:var(--sea-9); }
 
-  .sheet { background:var(--paper); border-radius:30px 30px 0 0; min-height:60vh; padding-bottom:20px;
+  .sheet { flex:1 0 auto; background:var(--paper); border-radius:30px 30px 0 0; padding-bottom:20px;
            background-image:radial-gradient(#11203a0b 1px, transparent 1px); background-size:22px 22px; }
   .tiles { display:grid; grid-template-columns:repeat(3, 1fr); gap:16px; transform:translateY(-64px); margin-bottom:-36px; }
   .tile { padding:20px 22px 22px; background:var(--card); border:1px solid var(--rule); border-radius:var(--r); box-shadow:0 18px 40px -22px #0d1a3066; }
@@ -190,6 +193,7 @@
   @media (max-width:900px) {
     .gate { grid-template-columns:1fr; gap:44px; align-items:start; padding-top:8px; min-height:0; }
     .door { order:-1; } body.act .pitch { display:none; }
+    .mega { font-size:clamp(2.2rem, calc((100vw - 56px) / 7.6), 4.6rem); }
     .lede { font-size:17px; margin-top:18px; } .facts { margin-top:26px; gap:10px 26px; } .facts b { font-size:28px; } .origin { display:none; }
     .cols { grid-template-columns:1fr; } .aside { position:static; }
     .row { grid-template-columns:minmax(0, 1fr) auto; gap:12px 16px; }
@@ -198,7 +202,7 @@
   @media (max-width:640px) {
     .wrap { padding-left:18px; padding-right:18px; }
     .mast .wrap { flex-wrap:wrap; height:auto; padding-top:16px; padding-bottom:6px; gap:12px; }
-    .gate { padding-top:22px; padding-bottom:40px; }
+    .gate { padding-top:22px; padding-bottom:40px; } .mega { font-size:clamp(2.2rem, calc((100vw - 36px) / 7.6), 4.6rem); }
     nav { order:3; width:100%; } nav button { flex:1; }
     .me span { display:none; }
     .band { padding-top:22px; padding-bottom:92px; }
@@ -286,14 +290,14 @@
         <p class="eyebrow" id="asof">Loading…</p>
         <div class="seg" role="group" aria-label="Which book"><button id="book-paper" class="on">Every proposal</button><button id="book-taken">Trades I took</button></div>
       </div>
-      <div class="hero-num" id="k-open" aria-live="polite">&nbsp;</div>
-      <p class="hero-sub" id="k-open-n">&nbsp;</p>
+      <div class="hero-num" id="k-real" aria-live="polite">&nbsp;</div>
+      <p class="hero-sub" id="k-real-n">&nbsp;</p>
     </div>
     <div class="sheet"><div class="wrap">
       <div id="pf-empty" class="empty" hidden><b id="pf-empty-title"></b><span id="pf-empty-text"></span></div>
       <div id="pf-body" hidden>
         <div class="tiles reveal">
-          <div class="tile"><div class="l">Realized P/L</div><div class="v" id="k-real"></div><div class="n" id="k-real-n"></div></div>
+          <div class="tile"><div class="l">Open P/L</div><div class="v" id="k-open"></div><div class="n" id="k-open-n"></div></div>
           <div class="tile"><div class="l">Buying power in use</div><div class="v" id="k-bp"></div><div class="n" id="k-bp-n"></div><div class="meter"><i id="k-bp-bar"></i></div></div>
           <div class="tile"><div class="l">Worst case, open trades</div><div class="v" id="k-wc"></div><div class="n">if every stress test hit at once</div></div>
         </div>
@@ -411,7 +415,7 @@ async function cognito(target, body) {
 async function api(method, path, body) {
   const r = await fetch(path, { method, headers: { Authorization: "Bearer " + idToken, "Content-Type": "application/json" },
     body: body ? JSON.stringify(body) : undefined, credentials: "omit" });
-  if (r.status === 401) { signout(); throw new Error("Your session ended. Sign in again."); }
+  if (r.status === 401) { signout("Your session ended. Sign in again."); throw new Error("Your session ended. Sign in again."); }
   const j = await r.json();
   if (!r.ok) throw new Error(j.error || "Request failed");
   return j;
@@ -474,7 +478,8 @@ function closedRow(p, i) {
 function blank(title, text) {
   $("pf-body").hidden = true; $("pf-empty").hidden = false;
   $("pf-empty-title").textContent = title; $("pf-empty-text").textContent = text;
-  $("k-open").textContent = " "; $("k-open").className = "hero-num"; $("k-open-n").textContent = " ";
+  $("k-real").textContent = " "; $("k-real").className = "hero-num"; $("k-real-n").textContent = " ";
+  $("k-real").hidden = $("k-real-n").hidden = true;
 }
 function render(pf) {
   const which = pf.book === "taken" ? "Trades you took" : "Every proposal, taken in full";
@@ -484,12 +489,12 @@ function render(pf) {
     return pf.book === "taken" ? blank("No trades taken yet", "Tap “I took it” in a proposal email and the trade shows up here.")
                                : blank("No proposals yet", "Your first one arrives after the next scan that finds a trade.");
   }
-  $("pf-empty").hidden = true; $("pf-body").hidden = false;
+  $("pf-empty").hidden = true; $("pf-body").hidden = false; $("k-real").hidden = $("k-real-n").hidden = false;
   const t = pf.totals;
-  countUp($("k-open"), t.pnl_open);
-  $("k-open-n").textContent = `open P/L on ${t.open} position${t.open === 1 ? "" : "s"} · ${usd(t.credit_open)} credit collected`;
-  money($("k-real"), t.pnl_closed);
-  $("k-real-n").textContent = t.closed ? `${t.wins} of ${t.closed} closed for a gain` : "nothing closed yet";
+  countUp($("k-real"), t.pnl_closed);
+  $("k-real-n").textContent = "realized P/L · " + (t.closed ? `${t.wins} of ${t.closed} closed for a gain` : "nothing closed yet");
+  money($("k-open"), t.pnl_open);
+  $("k-open-n").textContent = `${t.open} open position${t.open === 1 ? "" : "s"} · ${usd(t.credit_open)} credit collected`;
   $("k-bp").textContent = usd(t.bp_used);
   $("k-bp-n").textContent = t.bp_pct === null ? "set net liquidation in Settings" : `${pct(t.bp_pct)} of ${usd(t.net_liq)} net liq`;
   $("k-bp-bar").style.width = Math.min(100, (t.bp_pct || 0) * 100) + "%";
@@ -507,7 +512,11 @@ async function loadPortfolio() {
   try { render(await api("GET", "/api/portfolio?book=" + book)); }
   catch (err) { $("asof").textContent = ""; blank("That didn't load", err.message); }
 }
-function signout() { idToken = null; session = null; profile = null; say("email", ""); show("step-email"); }
+function signout(why) {   // reload, so a tab left open across a deploy picks up the current page
+  idToken = null; session = null; profile = null;
+  try { if (why) sessionStorage.setItem("sg-note", why); } catch (e) {}
+  location.replace("/");
+}
 
 async function sendCode() {
   const r = await cognito("InitiateAuth", { AuthFlow: "CUSTOM_AUTH", ClientId: CLIENT_ID, AuthParameters: { USERNAME: user } });
@@ -558,7 +567,7 @@ $("f-profile").onsubmit = async e => {
 };
 $("f-profile").oninput = () => { say("form", ""); preview(); };
 $("restart").onclick = () => { say("email", ""); show("step-email"); $("email").focus(); };
-$("signout").onclick = signout;
+$("signout").onclick = () => signout();
 $("tab-portfolio").onclick = () => { show("view-portfolio"); loadPortfolio(); };
 $("tab-settings").onclick = () => { say("form", ""); show("view-settings"); };
 for (const b of ["paper", "taken"]) $("book-" + b).onclick = () => { book = b; loadPortfolio(); };
@@ -598,7 +607,13 @@ if (ACT) {
     } catch (err) { say("act", err.message.charAt(0).toUpperCase() + err.message.slice(1)); $("act-go").disabled = false; }
   };
   $("act-next").onclick = () => { show("step-email"); $("email").focus(); };   // show() resets the body class, so the pitch is back
-} else { $("email").focus({ preventScroll: true }); }
+} else {
+  $("email").focus({ preventScroll: true });
+  try { const note = sessionStorage.getItem("sg-note"); if (note) { sessionStorage.removeItem("sg-note"); say("email", note); } } catch (e) {}
+}
+// A signed-out tab that comes back after half a day reloads too.
+const LOADED = Date.now();
+document.addEventListener("visibilitychange", () => { if (!document.hidden && !idToken && Date.now() - LOADED > 432e5) location.reload(); });
 </script>
 </body>
 </html>
