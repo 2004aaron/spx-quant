@@ -168,7 +168,7 @@ def _item(p: Position, risk: bool, worst: bool = False) -> str:
             f'<div style="margin:2px 0 0 0;font-size:12px;color:{h.MUTED}">{h.e(when)}</div>'
             f'<div style="font-size:12px;color:{h.MUTED}">{h.e(detail)}</div></td>'
             f'<td align="right" valign="top" width="38%" style="padding:12px 0;border-bottom:1px solid {h.LINE}">'
-            f'<div style="font-size:16px;font-weight:700">{h.e(big)}</div>'
+            f'<div style="{h.FIGURE}">{h.e(big)}</div>'
             f'<div style="font-size:11px;color:{h.MUTED}">{h.e(sub)}</div>'
             + ("" if risk else _progress(p)) + "</td></tr>")
 
@@ -259,7 +259,7 @@ def _ask(t: tp.Touch, reply_to: str | None, rule: bool = True) -> str:
             f'<div style="margin:2px 0 0 0;font-size:12px;color:{h.MUTED}">{h.e(what)}</div>'
             f'<div style="font-size:12px;color:{h.MUTED}">{h.e(detail)}</div>{buttons}</td>'
             f'<td align="right" valign="top" width="34%" style="padding:12px 0;{line}">'
-            f'<div style="font-size:16px;font-weight:700;color:{h.GREEN}">{h.e(_money(t.profit, True))}</div>'
+            f'<div style="{h.FIGURE};color:{h.GREEN}">{h.e(_money(t.profit, True))}</div>'
             f'<div style="font-size:11px;color:{h.MUTED}">if it filled</div></td></tr>')
 
 
@@ -335,7 +335,7 @@ def _closed(p: Position) -> str:
             f'<div style="margin:2px 0 0 0;font-size:12px;color:{h.MUTED}">{h.e(when)}</div>'
             f'<div style="font-size:12px;color:{h.MUTED}">{h.e(detail)}</div></td>'
             f'<td align="right" valign="top" width="34%" style="padding:12px 0;border-bottom:1px solid {h.LINE}">'
-            f'<div style="font-size:16px;font-weight:700;color:{colour}">{h.e(_money(p.pnl, True))}</div>'
+            f'<div style="{h.FIGURE};color:{colour}">{h.e(_money(p.pnl, True))}</div>'
             f'<div style="font-size:11px;color:{h.MUTED}">{p.pct:.0%} of credit</div></td></tr>' if p.pct is not None else
             f'<tr><td>{h.e(p.title)}</td><td align="right">{h.e(_money(p.pnl, True))}</td></tr>')
 
