@@ -14,8 +14,6 @@ from datetime import datetime
 from . import clock
 from .params import Params, load_params
 
-STATES = ("contango", "flat", "backwardation", "unknown")
-BUCKETS = ("crushed", "low", "normal", "elevated", "panic", "unknown")
 REQUIRED = ("vix", "vix3m")
 SHOWN = ("vix9d", "vix", "vix3m", "vix6m")
 
