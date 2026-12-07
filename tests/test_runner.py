@@ -169,6 +169,59 @@ class RunnerTest(unittest.TestCase):
                 self.r.handler({"mode": "10:30"}, None)
         self.assertEqual(self.keys("lock/"), [])
 
+    def test_a_failed_step_fails_the_run_after_every_log_is_saved(self):
+        self.r.daily.main.side_effect = OSError("smtp login refused")
+        with self.assertRaises(RuntimeError) as e:
+            self.r.handler({"mode": "13:25"}, None)
+        self.assertIn("daily: OSError: smtp login refused", str(e.exception))
+        self.assertEqual(self.keys("logs/"), ["logs/a@example.com.sql", "logs/auto.sql", "logs/pilot@example.com.sql"])
+        self.assertEqual(self.keys("lock/"), [])
+
+    def test_a_scan_that_exits_with_an_error_fails_the_run(self):
+        real = self.r.User.sg
+
+        def sg(user, *args):
+            out = real(user, *args)
+            if args[0] == "scan" and user.key == "pilot@example.com":
+                user.rc = 1
+                user.problems.append("scan --slot 13:25 exited with 1: delivery: failed")
+            return out
+        with mock.patch.object(self.r.User, "sg", sg), mock.patch.object(self.r.time, "sleep"):
+            with self.assertRaises(RuntimeError) as e:
+                self.r.handler({"mode": "13:25"}, None)
+        self.assertIn("pilot@example.com: scan --slot 13:25 exited with 1", str(e.exception))
+
+    def test_a_rejected_tap_is_kept_and_fails_the_run(self):
+        self.s3.put_object(Bucket="logs-test", Key="actions/a@example.com/site-1.json",
+                           Body=b'{"alert_id": "NOPE", "text": "ACCEPTED", "ref": "site-1", "at": "t"}')
+        real = self.r.User.sg
+
+        def sg(user, *args):
+            out = real(user, *args)
+            user.rc = 2 if args[0] == "reply" else 0
+            return "rejected: no alert NOPE" if args[0] == "reply" else out
+        with mock.patch.object(self.r.User, "sg", sg):
+            with self.assertRaises(RuntimeError) as e:
+                self.r.handler({"mode": "actions"}, None)
+        self.assertIn("rejected: no alert NOPE", str(e.exception))
+        self.assertEqual(self.keys("actions/"), [])
+        self.assertEqual(self.keys("rejected/"), ["rejected/actions/a@example.com/site-1.json"])
+
+    def test_a_scan_slot_skipped_on_the_lock_fails_but_a_check_does_not(self):
+        with mock.patch.object(self.r, "lock", return_value=False):
+            with self.assertRaises(RuntimeError):
+                self.r.handler({"mode": "10:30"}, None)
+            with mock.patch("spx_quant.clock.now_utc", return_value=datetime(2026, 9, 28, 18, 5, tzinfo=timezone.utc)):
+                self.assertEqual(self.r.handler({"mode": "check"}, None)["skipped"], "locked")
+
+    def test_a_crashed_scan_does_not_count_as_logged(self):
+        from spx_quant import profile as prof, store
+        u = self.r.User(0, {"key": "x", "email": None, "profile": prof.validate(150000.0, "portfolio", 0.5, None, "none", "")},
+                        Path(tempfile.mkdtemp()), False)
+        conn = store.connect(u.db)
+        store.insert(conn, "scan", slot="10:30", market_date=DAY, started_ts=NOON, outcome="error")
+        conn.close()
+        self.assertFalse(u.logged(DAY, "10:30"))
 
 
 class CompareTest(unittest.TestCase):

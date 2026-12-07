@@ -288,7 +288,8 @@ class PermissionsTest(unittest.TestCase):
     def test_each_function_may_read_the_parameters_its_code_reads(self):
         reads = {"AuthFunction": ["parameter${SmtpParam}/*"],
                  "ApiFunction": ["parameter/stormglass/actions/key"],
-                 "DigestFunction": ["parameter${SmtpParam}/*", "parameter/stormglass/pilot/email"],
+                 "DigestFunction": ["parameter${SmtpParam}/*", "parameter/stormglass/pilot/email", "parameter/stormglass/actions/key"],
+                 "AlarmFunction": ["parameter${SmtpParam}/*", "parameter/stormglass/pilot/email"],
                  "RunnerFunction": ["parameter${SmtpParam}", "parameter/stormglass/tastytrade", "parameter/stormglass/pilot",
                                     "parameter/stormglass/actions"],
                  "ShadowFunction": ["parameter/stormglass/tastytrade"]}
@@ -299,9 +300,15 @@ class PermissionsTest(unittest.TestCase):
     def test_the_digest_function_reads_the_address_its_code_asks_for(self):
         code = (Path(__file__).resolve().parents[1] / "cloud" / "sched" / "digests.py").read_text()
         name = re.search(r'get_parameter\(Name="([^"]+)"', code)[1]
-        self.assertIn(f"Action: ssm:GetParameter\n              Resource: !Sub arn:${{AWS::Partition}}:ssm:${{AWS::Region}}:${{AWS::AccountId}}:parameter{name}\n",
-                      self.block("DigestFunction"))
+        digests = self.block("DigestFunction")
+        self.assertIn("Action: ssm:GetParameter\n", digests)
+        self.assertIn(f":parameter{name}\n", digests)
         self.assertNotIn("pilot", self.block("AuthFunction"))   # sign-in never reads it
+
+    def test_every_scheduled_function_reports_its_failures_and_the_runner_never_retries(self):
+        for function in ("RunnerFunction", "DigestFunction", "ShadowFunction"):
+            self.assertIn("OnFailure: {Type: Lambda, Destination: !GetAtt AlarmFunction.Arn}", self.block(function), function)
+        self.assertIn("MaximumRetryAttempts: 0", self.block("RunnerFunction").split("Environment:")[0])
 
 
 if __name__ == "__main__":

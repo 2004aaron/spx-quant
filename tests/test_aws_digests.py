@@ -14,7 +14,7 @@ HAVE_MOTO = all(importlib.util.find_spec(m) for m in ("boto3", "moto"))
 
 class Mail:
     def __init__(self):
-        self.sent = []
+        self.sent, self.html = [], []
 
     def __call__(self, to):
         mail = self
@@ -22,6 +22,7 @@ class Mail:
         class C:
             def send(self, *message):
                 mail.sent.append((to, message[0]))
+                mail.html.append(message[2] if len(message) > 2 else "")
         return C()
 
 
@@ -42,6 +43,7 @@ class AwsDigestTest(unittest.TestCase):
         t.put_item(Item={"email": "a@example.com", "digest_book": "paper"})
         t.put_item(Item={"email": "b@example.com", "monday_email": False})
         t.put_item(Item={"email": "c@example.com"})
+        boto3.client("ssm").put_parameter(Name="/stormglass/actions/key", Value="k" * 32, Type="SecureString")
         self.s3 = boto3.client("s3")
         self.s3.create_bucket(Bucket="logs-test", CreateBucketConfiguration={"LocationConstraint": "us-east-2"})
         import logdoc
@@ -103,6 +105,25 @@ class AwsDigestTest(unittest.TestCase):
             client.return_value.get_parameter.side_effect = denied
             with self.assertRaises(ClientError):
                 self.d.pilot_email()
+
+    def test_digest_buttons_open_the_site_as_the_recipient(self):
+        from urllib.parse import unquote
+        from spx_quant import actions
+        build = lambda *a: ("subject", "text", actions.link("A1", "filled"))   # what digest.py's buttons call
+        mail = Mail()
+        with mock.patch.dict(os.environ, {"STORMGLASS_SITE_URL": "https://site.example/"}), mock.patch.object(self.d.digest, "build", build):
+            self.d.handler({"kind": "monday", "day": "2026-09-28"}, None, channel=mail)
+        link = mail.html[0]
+        self.assertTrue(link and link.startswith("https://site.example/?act="), link)
+        self.assertEqual(actions.verify("k" * 32, unquote(link.split("?act=")[1]), self.d.clock.now_utc())["u"], "a@example.com")
+        self.assertNotIn("STORMGLASS_USER", os.environ)
+
+    def test_a_pilot_without_a_log_fails_the_run(self):
+        import boto3
+        boto3.client("ssm").put_parameter(Name="/stormglass/pilot/email", Value="pilot@example.com", Type="SecureString")
+        with self.assertRaises(RuntimeError) as e:
+            self.d.handler({"kind": "monday", "day": "2026-09-28"}, None, channel=Mail())
+        self.assertIn("pilot@example.com: no log", str(e.exception))
 
     def test_unknown_kind_sends_nothing(self):
         mail = Mail()

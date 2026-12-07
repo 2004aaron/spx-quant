@@ -26,6 +26,15 @@ class CliTest(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
+    def test_a_scan_whose_alert_never_arrived_exits_with_an_error(self):
+        from unittest import mock
+        self.run_cli("profile", "set", "--net-liq", "150000", "--margin", "portfolio", "--notify", "email", "--email-to", "me@example.com")
+        with mock.patch.dict("os.environ", {"SPX_QUANT_SMTP_HOST": "localhost", "SPX_QUANT_SMTP_PORT": "1",
+                                            "SPX_QUANT_SMTP_USER": "u", "SPX_QUANT_SMTP_PASSWORD": "p"}), mock.patch("time.sleep"):
+            code, out = self.run_cli("scan", "--slot", "13:25", "--replay", str(REPLAY), "--now", EOD)
+        self.assertEqual(code, 1, out)
+        self.assertIn("delivery: failed", out)
+
     def test_full_day_on_a_recorded_session(self):
         code, out = self.run_cli("profile", "set", "--net-liq", "150000", "--margin", "portfolio")
         self.assertEqual(code, 0, out)

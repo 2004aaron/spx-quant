@@ -172,12 +172,16 @@ Resources:
       Handler: digests.handler
       Timeout: 300
       MemorySize: 512
+      EventInvokeConfig:   # a failed run, after 2 retries, emails the pilot (sched/alarm.py)
+        MaximumRetryAttempts: 2
+        DestinationConfig: {OnFailure: {Type: Lambda, Destination: !GetAtt AlarmFunction.Arn}}
       Environment:
         Variables:
           USERS_TABLE: !Ref UsersTable
           LOG_BUCKET: !Ref LogBucket
           SMTP_PARAM: !Ref SmtpParam
           STORMGLASS_SITE_URL: !Sub https://${SiteApi}.execute-api.${AWS::Region}.amazonaws.com/
+          ACTION_PARAM: /stormglass/actions/key
       Policies:
         - Statement:
             - Effect: Allow
@@ -197,7 +201,9 @@ Resources:
               Resource: !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter${SmtpParam}/*
             - Effect: Allow   # the pilot's address, for the digests before the pilot saves settings on the site
               Action: ssm:GetParameter
-              Resource: !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/stormglass/pilot/email
+              Resource:
+                - !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/stormglass/pilot/email
+                - !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/stormglass/actions/key
       Events:
         MondayOutlook:
           Type: ScheduleV2
@@ -215,6 +221,28 @@ Resources:
             State: !If [IsParallel, DISABLED, ENABLED]
             RetryPolicy: {MaximumRetryAttempts: 2, MaximumEventAgeInSeconds: 43200}
 
+  # Emails the pilot about any scheduled run that failed (sched/alarm.py); the three functions above and below
+  # name it as their on-failure destination.
+  AlarmFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: stormglass-alarm
+      CodeUri: sched/
+      Handler: alarm.handler
+      Timeout: 60
+      MemorySize: 256
+      Environment:
+        Variables:
+          SMTP_PARAM: !Ref SmtpParam
+      Policies:
+        - Statement:
+            - Effect: Allow
+              Action: ssm:GetParameters
+              Resource: !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter${SmtpParam}/*
+            - Effect: Allow
+              Action: ssm:GetParameter
+              Resource: !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/stormglass/pilot/email
+
   # Scans, marks and emails (runner.py). The schedules fire on Pacific time; holidays and early closes are the
   # engine's to handle. A lock object in the bucket keeps two runs off the same logs.
   RunnerFunction:
@@ -225,6 +253,9 @@ Resources:
       Handler: runner.handler
       Timeout: 900
       MemorySize: 1024
+      EventInvokeConfig:   # a failed run, with no retry (a retried scan could email twice), emails the pilot (sched/alarm.py)
+        MaximumRetryAttempts: 0
+        DestinationConfig: {OnFailure: {Type: Lambda, Destination: !GetAtt AlarmFunction.Arn}}
       Environment:
         Variables:
           USERS_TABLE: !Ref UsersTable
@@ -242,7 +273,7 @@ Resources:
               Resource: [!Sub "${LogBucket.Arn}/logs/*", !Sub "${LogBucket.Arn}/parallel/*"]
             - Effect: Allow
               Action: [s3:GetObject, s3:PutObject, s3:DeleteObject]
-              Resource: [!Sub "${LogBucket.Arn}/lock/*", !Sub "${LogBucket.Arn}/actions/*"]
+              Resource: [!Sub "${LogBucket.Arn}/lock/*", !Sub "${LogBucket.Arn}/actions/*", !Sub "${LogBucket.Arn}/rejected/*"]
             - Effect: Allow
               Action: s3:ListBucket
               Resource: !GetAtt LogBucket.Arn
@@ -281,6 +312,9 @@ Resources:
       Handler: handler.handler
       Timeout: 300
       MemorySize: 512
+      EventInvokeConfig:   # a failed run, with no retry (a retry could log a day twice), emails the pilot (sched/alarm.py)
+        MaximumRetryAttempts: 0
+        DestinationConfig: {OnFailure: {Type: Lambda, Destination: !GetAtt AlarmFunction.Arn}}
       Environment:
         Variables:
           LOG_BUCKET: !Ref LogBucket

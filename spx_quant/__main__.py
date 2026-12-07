@@ -133,7 +133,7 @@ def cmd_scan(a, params) -> int:
         return 0
     print(rec.alert["text"])
     print(f"\nlogged {rec.alert['alert_id']} to {a.db}; delivery: {rec.delivery or 'not sent (--no-send)'}")
-    return 0
+    return 1 if rec.delivery == "failed" else 0   # logged either way; the exit code tells the runner it never arrived
 
 
 def cmd_mark(a, params) -> int:
