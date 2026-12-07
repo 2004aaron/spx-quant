@@ -277,5 +277,32 @@ class GuideTest(unittest.TestCase):
             self.assertIn(word, guide)
 
 
+class PermissionsTest(unittest.TestCase):
+    """moto does not enforce IAM, so a permission written on the wrong function passes every other test.
+    The pilot-address permission once landed on the sign-in function; the digests then mailed nobody."""
+    text = (Path(__file__).resolve().parents[1] / "cloud" / "template.yaml").read_text()
+
+    def block(self, name):
+        return re.search(rf"^  {name}:\n(.*?)(?=^  \w+:\n|\Z)", self.text, re.M | re.S)[1]
+
+    def test_each_function_may_read_the_parameters_its_code_reads(self):
+        reads = {"AuthFunction": ["parameter${SmtpParam}/*"],
+                 "ApiFunction": ["parameter/stormglass/actions/key"],
+                 "DigestFunction": ["parameter${SmtpParam}/*", "parameter/stormglass/pilot/email"],
+                 "RunnerFunction": ["parameter${SmtpParam}", "parameter/stormglass/tastytrade", "parameter/stormglass/pilot",
+                                    "parameter/stormglass/actions"],
+                 "ShadowFunction": ["parameter/stormglass/tastytrade"]}
+        for function, parameters in reads.items():
+            for parameter in parameters:
+                self.assertIn(parameter, self.block(function), function)
+
+    def test_the_digest_function_reads_the_address_its_code_asks_for(self):
+        code = (Path(__file__).resolve().parents[1] / "cloud" / "sched" / "digests.py").read_text()
+        name = re.search(r'get_parameter\(Name="([^"]+)"', code)[1]
+        self.assertIn(f"Action: ssm:GetParameter\n              Resource: !Sub arn:${{AWS::Partition}}:ssm:${{AWS::Region}}:${{AWS::AccountId}}:parameter{name}\n",
+                      self.block("DigestFunction"))
+        self.assertNotIn("pilot", self.block("AuthFunction"))   # sign-in never reads it
+
+
 if __name__ == "__main__":
     unittest.main()

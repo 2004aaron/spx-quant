@@ -62,9 +62,6 @@ Resources:
             - Effect: Allow
               Action: ssm:GetParameters
               Resource: !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter${SmtpParam}/*
-            - Effect: Allow
-              Action: ssm:GetParameter
-              Resource: !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/stormglass/pilot/email
 
   AuthPermission:
     Type: AWS::Lambda::Permission
@@ -198,6 +195,9 @@ Resources:
             - Effect: Allow
               Action: ssm:GetParameters
               Resource: !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter${SmtpParam}/*
+            - Effect: Allow   # the pilot's address, for the digests before the pilot saves settings on the site
+              Action: ssm:GetParameter
+              Resource: !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/stormglass/pilot/email
       Events:
         MondayOutlook:
           Type: ScheduleV2
