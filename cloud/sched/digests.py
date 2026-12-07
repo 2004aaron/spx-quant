@@ -56,7 +56,7 @@ def users(kind: str, problems: list | None = None) -> list[dict]:
         pilot = ""
         problems.append(f"pilot email: {type(e).__name__}: {e}"[:300])
     if pilot and all(pilot != i["email"].lower() for i in out):
-        got.append({"email": pilot, "book": "paper"})
+        got.append({"email": pilot, "book": "paper", "pilot": True})
     return got
 
 
@@ -95,11 +95,22 @@ def send_one(kind: str, day: str, email: str, book: str, channel=smtp_channel) -
         s3().download_file(os.environ["LOG_BUCKET"], f"logs/{email}.sql", str(src))
         logdoc.load(str(src), str(db))
         conn = store.connect(db)
-        message = digest.build(kind, conn, date.fromisoformat(day), book)
-        conn.close()
+        os.environ["STORMGLASS_USER"] = email   # the buttons open the site as this user (spx_quant/actions.py)
+        try:
+            message = digest.build(kind, conn, date.fromisoformat(day), book)
+        finally:
+            os.environ.pop("STORMGLASS_USER", None)
+            conn.close()
     channel(email).send(*message)
     s3().put_object(Bucket=os.environ["LOG_BUCKET"], Key=marker, Body=b"")
     return "sent"
+
+
+def action_key() -> str:
+    """The key that signs the site buttons; without it they fall back to writing an email."""
+    import boto3
+    return boto3.client("ssm").get_parameter(Name=os.environ.get("ACTION_PARAM", "/stormglass/actions/key"),
+                                             WithDecryption=True)["Parameter"]["Value"]
 
 
 def handler(event, context, channel=smtp_channel):
@@ -108,9 +119,17 @@ def handler(event, context, channel=smtp_channel):
         return {"kind": kind, "error": "not built by this engine version"}
     day = (event or {}).get("day") or clock.market_date(clock.now_utc()).isoformat()
     out = {"kind": kind, "date": day, "sent": 0, "already_sent": 0, "no_log": 0, "failed": []}
+    if "STORMGLASS_ACTION_KEY" not in os.environ:
+        try:
+            os.environ["STORMGLASS_ACTION_KEY"] = action_key()
+        except Exception as e:
+            out["failed"].append(f"button key: {type(e).__name__}: {e}"[:300])
     for u in users(kind, out["failed"]):
         try:
-            out[send_one(kind, day, u["email"], u["book"], channel)] += 1
+            got = send_one(kind, day, u["email"], u["book"], channel)
+            out[got] += 1
+            if got == "no_log" and u.get("pilot"):
+                out["failed"].append(f"{u['email']}: no log at logs/{u['email']}.sql")
         except Exception as e:   # one user's failure never stops the others
             out["failed"].append(f"{u['email']}: {type(e).__name__}: {e}"[:300])
     if not (out["sent"] or out["already_sent"]):

@@ -157,6 +157,7 @@ def save(key: str, db: Path, dest: str) -> str:
 class User:
     def __init__(self, n: int, u: dict, work: Path, parallel: bool):
         self.key, self.email, self.auto, self.lines = u["key"], None if parallel else u["email"], u["key"] == AUTO, []
+        self.problems, self.rc = [], 0   # anything here fails the run after the logs are saved, which emails the pilot
         self.db, self.profile = work / f"u{n}.db", work / f"u{n}.json"
         p = u["profile"] if self.email else replace(u["profile"], notify_channel="none", email_to="")
         prof.save(p, self.profile)
@@ -168,22 +169,33 @@ class User:
         env = {**os.environ, "STORMGLASS_USER": self.key if self.email else ""}   # the email buttons name this user
         r = subprocess.run([sys.executable, "-m", "spx_quant", "--profile", str(self.profile), "--db", str(self.db), *args],
                            cwd=ROOT, capture_output=True, text=True, timeout=600, env=env)
-        out = (r.stdout + r.stderr).strip()
+        out, self.rc = (r.stdout + r.stderr).strip(), r.returncode
         self.say(out if not r.returncode else f"{out}\n{args[0]} exited with {r.returncode}")
+        if r.returncode and args[0] != "reply":   # a rejected tap is handled where it is read
+            self.problems.append(f"{' '.join(args[:3])} exited with {r.returncode}: {out.splitlines()[-1] if out else ''}"[:300])
         return out
 
     def logged(self, day: str, slot: str) -> bool:
         conn = store.connect(self.db)
         try:
-            return conn.execute("SELECT COUNT(*) FROM scan WHERE market_date=? AND slot=?", (day, slot)).fetchone()[0] > 0
+            return conn.execute("SELECT COUNT(*) FROM scan WHERE market_date=? AND slot=? AND outcome != 'error'",
+                                (day, slot)).fetchone()[0] > 0   # a crashed scan is tried again
         finally:
             conn.close()
 
     def step(self, name: str, fn, *args) -> None:
         try:
             self.say(fn(*args))
-        except Exception as e:   # one step's failure never stops the run or the save
+        except Exception as e:   # one step's failure never stops the run or the save, but fails it at the end
             self.say(f"{name} failed: {type(e).__name__}: {e}")
+            self.problems.append(f"{name}: {type(e).__name__}: {e}"[:300])
+
+
+def sent_report(u: "User", day: str) -> str:
+    conn = store.connect(u.db)
+    store.event(conn, clock.now_utc(), "weekly_report", day)
+    conn.close()
+    return "report emailed"
 
 
 def queued(key: str) -> list[tuple[str, dict]]:
@@ -202,10 +214,19 @@ def run(mode: str, parallel: bool) -> dict:
         people = [u for u in people if taps[u.key]]
     for u in people:
         u.say(load(u.key, u.db))
-        for _, t in taps[u.key]:
-            u.sg("reply", t["alert_id"], t["text"], "--ref", t["ref"], "--source", "site")
+        for k, t in taps[u.key]:
+            out = u.sg("reply", t["alert_id"], t["text"], "--ref", t["ref"], "--source", "site")
+            if u.rc:   # kept under rejected/ so a bad tap is neither lost nor retried every run
+                s3().copy_object(Bucket=os.environ["LOG_BUCKET"], Key=f"rejected/{k}", CopySource={"Bucket": os.environ["LOG_BUCKET"], "Key": k})
+                u.problems.append(f"site answer {t['text']!r} for {t['alert_id']} rejected: {out.splitlines()[-1] if out else u.rc}"[:300])
     humans = [u for u in people if not u.auto]
-    scan = lambda u: u.sg("scan", "--slot", mode, *([] if u.email else ["--no-send"]))
+    def scan(u):
+        u.sg("scan", "--slot", mode, *([] if u.email else ["--no-send"]))
+        if u.rc and not u.logged(day, mode):   # one more try a minute later: a feed hiccup should not cost the slot
+            time.sleep(60)
+            u.sg("scan", "--slot", mode, *([] if u.email else ["--no-send"]))
+            if not u.rc:
+                u.problems.append(f"the {mode} scan failed once and worked on the second try")
     if mode == "actions":
         pass
     elif mode == "check":
@@ -219,7 +240,9 @@ def run(mode: str, parallel: bool) -> dict:
                 from spx_quant.notify import EmailChannel
                 html = card.read_text(encoding="utf-8") if card.exists() else None
                 u.step("report", lambda: EmailChannel(u.email).send(f"[StormGlass] Weekly report, week ending {day}",
-                                                                    out.read_text(encoding="utf-8"), html) or "report emailed")
+                                                                    out.read_text(encoding="utf-8"), html) or sent_report(u, day))
+            elif u.email:
+                u.problems.append("weekly report: no report file was written")
     else:
         todo = [u for u in people if not u.logged(day, mode)]
         for u in set(people) - set(todo):
@@ -262,8 +285,9 @@ def run(mode: str, parallel: bool) -> dict:
         s3().put_object(Bucket=os.environ["LOG_BUCKET"], Key=f"parallel/{day}/{mode}/run.txt", Body="\n".join(lines).encode())
     print("\n".join(lines))
     failed = [u.key for u in people if u.key not in saved]
-    if failed:
-        raise RuntimeError(f"logs not saved for {failed}")
+    problems = [f"{u.key}: {p}" for u in people for p in u.problems] + [f"{k}: log not saved" for k in failed]
+    if problems:   # the failure destination (alarm.py) emails these to the pilot
+        raise RuntimeError(f"{mode} run on {day}: " + "; ".join(problems))
     return {"mode": mode, "date": day, "users": len(people), "saved": saved}
 
 
@@ -342,6 +366,8 @@ def handler(event, context):
     parallel = os.environ.get("PARALLEL", "").lower() == "true"
     if not lock(wait=mode != "check"):   # a tap that finds the lock taken waits; the run holding it records it anyway
         print(f"{mode}: another run holds the logs; skipped")
+        if mode in ("10:30", "13:25", "report"):
+            raise RuntimeError(f"the {mode} run was skipped: another run held the logs for {LOCK_WAIT // 60} minutes")
         return {"mode": mode, "skipped": "locked"}
     try:
         return run(mode, parallel)

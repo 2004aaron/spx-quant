@@ -66,6 +66,18 @@ runner repo's `site.yml` has `invoke` (run a function now and print what it retu
 Early closes (November 27 and December 24, 2026): SPX options stop at 10:15 PT, so the 13:25 scan answers
 NO ADVICE (stale); the mark accepts any board updated within 20 minutes of that day's close, so it still runs.
 
+### When something fails (added 2026-12-07)
+
+Every scheduled function (runner, digests, shadow) names `stormglass-alarm` as its on-failure destination, so a
+run that raises, times out or runs out of memory emails the pilot "[StormGlass] Run failed: ..." with the error
+and the payload to run it again. The runner saves every log first, then fails the run if any of these happened:
+an alert or email did not arrive, a step (replies, daily P/L, weekly report, broker marks) raised, an engine
+command exited with an error, a site answer was rejected (kept under `rejected/actions/...`), or a 10:30 or 13:25
+slot was skipped because another run held the logs. A scan that crashes is tried once more a minute later, and an
+`error` scan no longer counts as logged, so invoking the slot again retries it. The runner and shadow are never
+retried by Lambda (a retry could email or log twice); the digests are retried twice (a marker keeps them to one
+send). To see what a run logged and delivered: stormglass-ops `site.yml`, action `audit`, date = since.
+
 ### Two users at once
 
 Every user's scan in a run starts at the same moment from the same code and the same quotes (the
