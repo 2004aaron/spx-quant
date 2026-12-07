@@ -81,6 +81,29 @@ class AwsDigestTest(unittest.TestCase):
         boto3.client("ssm").put_parameter(Name="/stormglass/pilot/email", Value="a@example.com", Type="SecureString", Overwrite=True)
         self.assertEqual([u["email"] for u in self.d.users("monday")].count("a@example.com"), 1)
 
+    def test_a_pilot_address_it_may_not_read_fails_the_run_after_the_site_users_got_theirs(self):
+        # the permission sat on the wrong function: AccessDenied was read as "no pilot" and two digests went to nobody
+        from botocore.exceptions import ClientError
+        denied = ClientError({"Error": {"Code": "AccessDeniedException", "Message": "not authorized to perform ssm:GetParameter"}}, "GetParameter")
+        mail = Mail()
+        with mock.patch.object(self.d, "pilot_email", side_effect=denied):
+            with self.assertRaises(RuntimeError) as failed:
+                self.d.handler({"kind": "monday", "day": "2026-09-28"}, None, channel=mail)
+            with self.assertRaises(ClientError):
+                self.d.users("monday")
+        self.assertIn("pilot email: ClientError", str(failed.exception))
+        self.assertEqual([to for to, _ in mail.sent], ["a@example.com"])
+
+    def test_only_a_missing_pilot_parameter_means_no_pilot(self):
+        import boto3
+        from botocore.exceptions import ClientError
+        self.assertEqual(self.d.pilot_email(), "")                       # nothing stored: fine, no pilot
+        denied = ClientError({"Error": {"Code": "AccessDeniedException", "Message": "no"}}, "GetParameter")
+        with mock.patch.object(boto3, "client") as client:
+            client.return_value.get_parameter.side_effect = denied
+            with self.assertRaises(ClientError):
+                self.d.pilot_email()
+
     def test_unknown_kind_sends_nothing(self):
         mail = Mail()
         self.assertIn("error", self.d.handler({"kind": "weekly"}, None, channel=mail))

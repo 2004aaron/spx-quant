@@ -35,7 +35,9 @@ def smtp_channel(to: str):
                                     "SPX_QUANT_SMTP_PASSWORD": _smtp["password"]})
 
 
-def users(kind: str) -> list[dict]:
+def users(kind: str, problems: list | None = None) -> list[dict]:
+    """Site rows with this email switched on, plus the pilot while it has no row. A pilot address that cannot be
+    read goes into `problems` (the site users still get theirs); without that list it raises."""
     import boto3
     table, out, page = boto3.resource("dynamodb").Table(os.environ["USERS_TABLE"]), [], {}
     while True:
@@ -46,19 +48,29 @@ def users(kind: str) -> list[dict]:
         page = {"ExclusiveStartKey": got["LastEvaluatedKey"]}
     got = sorted(({"email": i["email"], "book": i.get("digest_book", "paper")} for i in out if i.get(f"{kind}_email", True)),
                  key=lambda u: u["email"])
-    pilot = pilot_email()   # the pilot gets the digests before saving settings on the site, as from the runner
+    try:
+        pilot = pilot_email()   # the pilot gets the digests before saving settings on the site, as from the runner
+    except Exception as e:
+        if problems is None:
+            raise
+        pilot = ""
+        problems.append(f"pilot email: {type(e).__name__}: {e}"[:300])
     if pilot and all(pilot != i["email"].lower() for i in out):
         got.append({"email": pilot, "book": "paper"})
     return got
 
 
 def pilot_email() -> str:
+    """'' when no pilot is set. Anything else raises: read as "no pilot", a missing permission left the pilot
+    without the December 4 and 7 digests while every run reported success."""
     import boto3
     from botocore.exceptions import ClientError
     try:
         return boto3.client("ssm").get_parameter(Name="/stormglass/pilot/email", WithDecryption=True)["Parameter"]["Value"].strip().lower()
-    except ClientError:
-        return ""
+    except ClientError as e:
+        if e.response["Error"]["Code"] == "ParameterNotFound":
+            return ""
+        raise
 
 
 def exists(key: str) -> bool:
@@ -96,11 +108,13 @@ def handler(event, context, channel=smtp_channel):
         return {"kind": kind, "error": "not built by this engine version"}
     day = (event or {}).get("day") or clock.market_date(clock.now_utc()).isoformat()
     out = {"kind": kind, "date": day, "sent": 0, "already_sent": 0, "no_log": 0, "failed": []}
-    for u in users(kind):
+    for u in users(kind, out["failed"]):
         try:
             out[send_one(kind, day, u["email"], u["book"], channel)] += 1
         except Exception as e:   # one user's failure never stops the others
             out["failed"].append(f"{u['email']}: {type(e).__name__}: {e}"[:300])
+    if not (out["sent"] or out["already_sent"]):
+        print("nobody was sent this digest: no site row has it switched on with a log, and no pilot address is set")
     print(out)
     if out["failed"]:
         raise RuntimeError(f"{len(out['failed'])} digest sends failed: {out['failed']}")
