@@ -248,6 +248,25 @@ class ApiTest(unittest.TestCase):
         self.assertEqual(pf["open"][0]["title"], "XSP strangle")   # named the way the emails name it
         self.assertEqual(self.call("GET /api/portfolio", query={"book": "../x"})[0], 400)
 
+    def test_portfolio_as_of_a_past_date(self):
+        from datetime import datetime
+        from spx_quant import clock, mark, pipeline
+        from tests.helpers import MARK_TIME, PARAMS, memdb, pm150, replay
+        conn = memdb()
+        pipeline.scan(conn, replay(), pm150(), PARAMS, "13:25", send=False)
+        mark.run(conn, replay(MARK_TIME), PARAMS)
+        keep = type("Keep", (), {"__getattr__": lambda _, n: getattr(conn, n), "close": lambda _: None})()   # survives the API's close
+        with mock.patch.object(self.api, "log", lambda email, tmp: keep), \
+                mock.patch("spx_quant.clock.now_utc", lambda: clock.local_to_utc("PT", datetime(2026, 9, 28, 14, 0))):
+            _, now = self.call("GET /api/portfolio", query={"book": "paper"})
+            _, before = self.call("GET /api/portfolio", query={"book": "paper", "asof": "2026-09-01"})
+            _, ahead = self.call("GET /api/portfolio", query={"book": "paper", "asof": "2027-01-01"})
+            bad = self.call("GET /api/portfolio", query={"book": "paper", "asof": "last week"})
+        self.assertEqual((now["past"], now["totals"]["open"]), (False, 1))
+        self.assertEqual((before["past"], before["asof"], before["marked"], before["open"]), (True, "2026-09-01", None, []))
+        self.assertEqual((ahead["past"], ahead["asof"]), (False, now["asof"]))   # never past today
+        self.assertEqual(bad[0], 400)
+
     def test_no_log_yet(self):
         with mock.patch.object(self.api, "log", lambda email, tmp: None):
             status, pf = self.call("GET /api/portfolio")
