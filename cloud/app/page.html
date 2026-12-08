@@ -484,7 +484,7 @@ function blank(title, text) {
 function render(pf) {
   const which = pf.book === "taken" ? "Trades you took" : "Every proposal, taken in full";
   if (!pf.ready) { $("asof").textContent = which; blank("Nothing to show yet", pf.note); return; }
-  $("asof").textContent = which + (pf.marked ? " · marked at the close " + day(pf.marked) : " · no marks yet");
+  $("asof").textContent = which + (pf.past ? " · as of " + day(pf.asof) : "") + (pf.marked ? " · marked at the close " + day(pf.marked) : " · no marks yet");
   if (!pf.open.length && !pf.closed.length) {
     return pf.book === "taken" ? blank("No trades taken yet", "Tap “I took it” in a proposal email and the trade shows up here.")
                                : blank("No proposals yet", "Your first one arrives after the next scan that finds a trade.");
@@ -509,7 +509,8 @@ async function loadPortfolio() {
   for (const b of ["paper", "taken"]) $("book-" + b).classList.toggle("on", b === book);
   $("asof").textContent = "Loading…";
   if (!$("pf-body").hidden) $("t-open").replaceChildren(el("li", "skel"), el("li", "skel"), el("li", "skel"));
-  try { render(await api("GET", "/api/portfolio?book=" + book)); }
+  const asof = new URLSearchParams(location.search).get("asof");
+  try { render(await api("GET", "/api/portfolio?book=" + book + (asof ? "&asof=" + encodeURIComponent(asof) : ""))); }
   catch (err) { $("asof").textContent = ""; blank("That didn't load", err.message); }
 }
 function signout(why) {   // reload, so a tab left open across a deploy picks up the current page
