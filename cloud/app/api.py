@@ -21,7 +21,7 @@ import os
 import re
 import secrets
 import tempfile
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from decimal import Decimal
 from pathlib import Path
 
@@ -139,7 +139,7 @@ def position(p: digest.Position) -> dict:
             "worst": p.worst, "bp": p.bp, "away": p.away, "at_target": p.at_target, "closed": p.closed, "how": p.how}
 
 
-def portfolio(email: str, book: str, saved: dict) -> dict:
+def portfolio(email: str, book: str, saved: dict, day: date | None = None) -> dict:
     with tempfile.TemporaryDirectory() as tmp:
         try:
             conn = log(email, tmp)
@@ -148,16 +148,17 @@ def portfolio(email: str, book: str, saved: dict) -> dict:
         if conn is None:
             return {"book": book, "ready": False, "note": "No log yet. It appears after your first scan."}
         try:
-            asof = clock.market_date(clock.now_utc())
+            today = clock.market_date(clock.now_utc())
+            asof = min(day, today) if day else today
             pos = digest.book(conn, asof, book)
-            last = conn.execute("SELECT MAX(market_date) FROM mark").fetchone()[0]
+            last = conn.execute("SELECT MAX(market_date) FROM mark WHERE market_date <= ?", (asof.isoformat(),)).fetchone()[0]
         finally:
             conn.close()
     open_, closed = [p for p in pos if not p.closed], [p for p in pos if p.closed]
     done = [p.pnl for p in closed if p.pnl is not None]
     net_liq = saved.get("net_liq")
     bp = round(sum(p.bp for p in open_), 2)
-    return {"book": book, "ready": True, "asof": asof.isoformat(), "marked": last,
+    return {"book": book, "ready": True, "asof": asof.isoformat(), "past": asof < today, "marked": last,
             "totals": {"open": len(open_), "closed": len(closed), "credit_open": round(sum(p.credit for p in open_), 2),
                        "pnl_open": round(sum(p.pnl or 0 for p in open_), 2), "pnl_closed": round(sum(done), 2),
                        "wins": sum(v > 0 for v in done), "bp_used": bp, "net_liq": net_liq,
@@ -220,10 +221,15 @@ def handler(event, context):
     if route == "GET /api/profile":
         return reply(200, read(email))
     if route == "GET /api/portfolio":
-        book = (event.get("queryStringParameters") or {}).get("book", "paper")
+        q = event.get("queryStringParameters") or {}
+        book = q.get("book", "paper")
         if book not in BOOKS:
             return reply(400, {"error": f"book must be one of {BOOKS}"})
-        return reply(200, portfolio(email, book, read(email)))
+        try:
+            day = date.fromisoformat(q["asof"]) if q.get("asof") else None
+        except ValueError:
+            return reply(400, {"error": "asof must be YYYY-MM-DD"})
+        return reply(200, portfolio(email, book, read(email), day))
     if route == "PUT /api/profile":
         raw = event.get("body") or "{}"
         if len(raw) > MAX_BODY:
