@@ -14,6 +14,7 @@ from .takeprofit import limit_price
 from . import clock
 from .analytics import assumptions_text
 from .engine import BOOK_NOTE, Candidate, ScanResult
+from .sizing import BOOK_WORST
 
 KIND_TITLE = {"proposal": "PROPOSAL", "stand_down": "STAND DOWN", "no_advice": "NO ADVICE"}
 CURVE_ORDER = (("vix9d", "VIX9D"), ("vix", "VIX"), ("vix3m", "VIX3M"), ("vix6m", "VIX6M"))
@@ -99,6 +100,8 @@ def sizing_notes(s) -> list[str]:
     lots = f"from {s.bp_contracts} to {s.contracts} lot{'' if s.contracts == 1 else 's'}"
     if s.limited_by == BOOK_NOTE:
         return [f"Sized down {lots} to fit your remaining buying power."]
+    if s.limited_by == BOOK_WORST:
+        return [f"Sized down {lots} to keep your open trades inside the whole-book worst-case limit."]
     if s.limited_by == "worst case":
         return [f"Sized down {lots} so the worst case stays inside the limit; buying power alone would allow {s.bp_contracts}."]
     return []

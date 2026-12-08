@@ -19,6 +19,7 @@ from urllib.parse import quote
 from . import actions, clock
 from .alert import CURVE_ORDER, KIND_TITLE, _money
 from .engine import BOOK_NOTE, ScanResult
+from .sizing import BOOK_WORST
 from .takeprofit import limit_price
 
 INK, MUTED, LINE, SHADE, PAGE = "#111c2f", "#636a77", "#e2dac8", "#f4efe3", "#08111f"
@@ -324,7 +325,8 @@ def alert_html(res: ScanResult, aid: str, created_ts: datetime, prev: dict | Non
         ("Profit odds", f"{r.pop:.0%}", "model estimate"),
         ("Worst case", money(r.worst_case), f"if the index drops {abs(move):.0%} fast" if move else "stress test"),
     ])
-    why = {"worst case": "stay inside your worst-case limit", BOOK_NOTE: "fit your remaining buying power"}
+    why = {"worst case": "stay inside your worst-case limit", BOOK_NOTE: "fit your remaining buying power",
+           BOOK_WORST: "keep your open trades inside the whole-book worst-case limit"}
     cut = ""
     if s.bp_contracts > s.contracts and s.limited_by in why:
         cut = f" Cut from {s.bp_contracts} to {s.contracts} lot{'' if s.contracts == 1 else 's'} to {why[s.limited_by]}."

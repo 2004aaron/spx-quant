@@ -98,7 +98,8 @@ def users() -> list[dict]:
             p = prof.validate(float(row["net_liq"]), row.get("margin_type"), float(row.get("bp_cap_pct", prof.DEFAULT_BP_CAP)),
                               float(row["delta_theta_limit"]) if row.get("delta_theta_limit") is not None else None,
                               "email" if on else "none", email if on else "",
-                              float(row.get("max_worst_case_pct", prof.DEFAULT_MAX_WORST_CASE)))
+                              float(row.get("max_worst_case_pct", prof.DEFAULT_MAX_WORST_CASE)),
+                              *(float(row[k]) if row.get(k) is not None else None for k in ("book_bp_cap_pct", "book_worst_case_pct")))
         except ValueError as e:
             print(f"{email}: saved settings rejected ({e}); skipped")
             continue

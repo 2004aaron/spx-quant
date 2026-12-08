@@ -185,6 +185,20 @@ class ApiTest(unittest.TestCase):
         _, p = self.call("GET /api/profile")
         self.assertEqual((p["saved"], p["net_liq"], p["margin_type"]), (True, 150000.0, "portfolio"))
 
+    def test_whole_book_limits_are_shown_saved_and_checked(self):
+        html = self.api.handler({"routeKey": "GET /"}, None)["body"]
+        for f in ("book_bp_cap_pct", "book_worst_case_pct"):
+            self.assertIn(f'<input id="{f}"', html)
+        p = self.call("GET /api/profile")[1]
+        self.assertEqual((p["book_bp_cap_pct"], p["book_worst_case_pct"]), (0.5, 0.3))
+        status, saved = self.call("PUT /api/profile", {"net_liq": 150000, "margin_type": "reg_t", "book_bp_cap_pct": 0.4,
+                                                       "book_worst_case_pct": 0.25})
+        self.assertEqual((status, saved["book_bp_cap_pct"], saved["book_worst_case_pct"]), (200, 0.4, 0.25))
+        status, r = self.call("PUT /api/profile", {"net_liq": 150000, "margin_type": "reg_t", "book_bp_cap_pct": 0.05})
+        self.assertEqual(status, 400)
+        self.assertIn("book_bp_cap_pct: 0.05 is under bp_cap_pct", r["error"])
+        self.assertEqual(self.call("GET /api/profile")[1]["book_bp_cap_pct"], 0.4)
+
     def test_same_rules_as_the_command_line(self):
         status, r = self.call("PUT /api/profile", {"net_liq": 50000, "margin_type": "portfolio"})
         self.assertEqual(status, 400)

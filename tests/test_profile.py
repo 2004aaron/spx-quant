@@ -61,12 +61,22 @@ class ProfileTest(unittest.TestCase):
             with self.assertRaises(prof.ProfileError, msg=bad):
                 prof.validate(150_000, "portfolio", max_worst_case_pct=bad)
 
+    def test_whole_book_limits_default_to_half_the_buying_power_and_thirty_percent_of_stress(self):
+        p = prof.validate(150_000, "portfolio")
+        self.assertEqual((p.book_bp_cap_pct, p.book_bp_cap_dollars, p.book_worst_case_pct, p.book_worst_case_limit),
+                         (0.5, 75_000, 0.3, 45_000))
+        self.assertEqual(prof.validate(150_000, "portfolio", 0.8).book_bp_cap_pct, 0.8)   # left unset, never under the per-position cap
+        for bad in ({"book_bp_cap_pct": 0.05}, {"book_worst_case_pct": 0.02}, {"book_bp_cap_pct": 1.2}, {"book_worst_case_pct": "abc"}):
+            with self.assertRaises(prof.ProfileError, msg=bad):
+                prof.validate(150_000, "portfolio", **bad)
+
     def test_profile_saved_before_the_worst_case_limit_still_loads(self):
         with tempfile.TemporaryDirectory() as d:
             path = Path(d) / "profile.json"
             path.write_text('{"net_liq": 150000, "margin_type": "portfolio", "bp_cap_pct": 0.08, '
                             '"delta_theta_limit": 2.0, "notify_channel": "none", "email_to": ""}')
             self.assertEqual(prof.load(path).max_worst_case_pct, 0.05)
+            self.assertEqual((prof.load(path).book_bp_cap_pct, prof.load(path).book_worst_case_pct), (0.5, 0.3))
 
     def test_notification_address_is_part_of_the_profile(self):
         p = prof.validate(150_000, "portfolio", notify_channel="email", email_to=" me@example.com ")

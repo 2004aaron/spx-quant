@@ -4,6 +4,11 @@ Three caps apply to every proposal: buying power per position (bp_cap_pct), the
 delta:theta ratio, and the stress-test worst case (max_worst_case_pct of net
 liquidation; see analytics.stress_loss_per_lot).
 
+Two more apply to the whole book of positions already taken: the buying power they
+hold together (book_bp_cap_pct) and the sum of their stated worst cases
+(book_worst_case_pct). A new proposal is sized into the room left under both, and
+replaced by a stand-down when nothing fits.
+
 Account tiers (decided 2026-10-06, all [UNVALIDATED]; docs/operations.md has the reasoning):
 
   tier      net liq             margin                 delta:theta default
@@ -33,6 +38,8 @@ LARGE_TIER_ABOVE = 1_000_000.0  # [UNVALIDATED] mentor call, Aug 2026: "millions
 DT_LIMIT = {"starter": 2.0, "standard": 2.0, "large": 7.0}  # [UNVALIDATED] mentor call: 1:2 "is the limit"; millions "closer to 1:10, 1:7"
 DEFAULT_BP_CAP = 0.08           # [UNVALIDATED] proposal US-01-AC1; about 3 to 6 positions inside 25-50% total buying power
 DEFAULT_MAX_WORST_CASE = 0.05   # [UNVALIDATED] six positions at the cap lose at most ~30% in the stress test
+DEFAULT_BOOK_BP_CAP = 0.50      # [UNVALIDATED] the top of that 25-50% total; before 2026-12-08 only net liquidation limited the book
+DEFAULT_BOOK_WORST_CASE = 0.30  # [UNVALIDATED] that ~30%, enforced: what the open book may lose if every stress test hits at once
 
 
 def tier_for(net_liq: float) -> str:
@@ -50,6 +57,8 @@ class Profile:
     notify_channel: str = "none"
     email_to: str = ""
     max_worst_case_pct: float = DEFAULT_MAX_WORST_CASE
+    book_bp_cap_pct: float = DEFAULT_BOOK_BP_CAP
+    book_worst_case_pct: float = DEFAULT_BOOK_WORST_CASE
 
     @property
     def tier(self) -> str:
@@ -64,12 +73,24 @@ class Profile:
         """Most a proposal may lose in the stress test, in dollars."""
         return round(self.net_liq * self.max_worst_case_pct, 2)
 
+    @property
+    def book_bp_cap_dollars(self) -> float:
+        """Most buying power the positions taken may hold together."""
+        return round(self.net_liq * self.book_bp_cap_pct, 2)
+
+    @property
+    def book_worst_case_limit(self) -> float:
+        """Most the positions taken may lose together in the stress test, in dollars."""
+        return round(self.net_liq * self.book_worst_case_pct, 2)
+
     def __str__(self) -> str:
         note = f"  notify {self.notify_channel}" + (f" {self.email_to}" if self.email_to else "")
         return (f"net liq ${self.net_liq:,.0f}  margin {self.margin_type}  tier {self.tier}  "
                 f"per-position BP cap {self.bp_cap_pct:.0%} (${self.bp_cap_dollars:,.0f})  "
                 f"delta:theta limit 1:{self.delta_theta_limit:g}  "
-                f"worst-case limit {self.max_worst_case_pct:.0%} (${self.worst_case_limit:,.0f}){note}")
+                f"worst-case limit {self.max_worst_case_pct:.0%} (${self.worst_case_limit:,.0f})  "
+                f"whole book: BP {self.book_bp_cap_pct:.0%} (${self.book_bp_cap_dollars:,.0f}), "
+                f"worst case {self.book_worst_case_pct:.0%} (${self.book_worst_case_limit:,.0f}){note}")
 
 
 class ProfileError(ValueError):
@@ -84,8 +105,10 @@ def _num(name, v) -> float:
 
 
 def validate(net_liq, margin_type, bp_cap_pct=DEFAULT_BP_CAP, delta_theta_limit=None,
-             notify_channel="none", email_to="", max_worst_case_pct=DEFAULT_MAX_WORST_CASE) -> Profile:
-    """delta_theta_limit=None takes the tier default."""
+             notify_channel="none", email_to="", max_worst_case_pct=DEFAULT_MAX_WORST_CASE,
+             book_bp_cap_pct=None, book_worst_case_pct=None) -> Profile:
+    """delta_theta_limit=None takes the tier default. A whole-book limit left as None takes its default,
+    raised to the per-position limit when that is larger, so a profile saved before the book limits existed still loads."""
     net_liq = _num("net_liq", net_liq)
     if net_liq <= 0:
         raise ProfileError(f"net_liq: {net_liq:g} must be positive")
@@ -110,7 +133,17 @@ def validate(net_liq, margin_type, bp_cap_pct=DEFAULT_BP_CAP, delta_theta_limit=
     max_worst_case_pct = _num("max_worst_case_pct", max_worst_case_pct)
     if not 0 < max_worst_case_pct <= 1:
         raise ProfileError(f"max_worst_case_pct: {max_worst_case_pct:g} must be in (0, 1]")
-    return Profile(net_liq, margin_type, bp_cap_pct, delta_theta_limit, notify_channel, email_to, max_worst_case_pct)
+    book = []
+    for name, v, default, per_name, per in (("book_bp_cap_pct", book_bp_cap_pct, DEFAULT_BOOK_BP_CAP, "bp_cap_pct", bp_cap_pct),
+                                            ("book_worst_case_pct", book_worst_case_pct, DEFAULT_BOOK_WORST_CASE,
+                                             "max_worst_case_pct", max_worst_case_pct)):
+        v = max(default, per) if v is None else _num(name, v)
+        if not 0 < v <= 1:
+            raise ProfileError(f"{name}: {v:g} must be in (0, 1]")
+        if v < per:
+            raise ProfileError(f"{name}: {v:g} is under {per_name} ({per:g}); not even one position would fit")
+        book.append(v)
+    return Profile(net_liq, margin_type, bp_cap_pct, delta_theta_limit, notify_channel, email_to, max_worst_case_pct, *book)
 
 
 def save(profile: Profile, path: Path = DEFAULT_PATH) -> Path:

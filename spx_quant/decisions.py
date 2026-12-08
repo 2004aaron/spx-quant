@@ -37,6 +37,7 @@ class Held:
     alert_id: str
     contracts: int
     bp: float
+    worst: float = 0.0   # stated worst case at the size held, as dollars lost
 
 
 def parse_reply(body: str) -> tuple[str, int | None] | None:
@@ -112,7 +113,8 @@ def held(conn, asof: datetime) -> list[Held]:
             continue
         a = store.get_alert(conn, aid)
         n = int(d["contracts"] or a["contracts"] or 0)
-        out.append(Held(aid, n, round((a["bp_per_lot"] or 0.0) * n, 2)))
+        stress = abs((a["risk"] or {}).get("worst_case") or 0.0) / (a["contracts"] or 1)
+        out.append(Held(aid, n, round((a["bp_per_lot"] or 0.0) * n, 2), round(stress * n, 2)))
     return out
 
 

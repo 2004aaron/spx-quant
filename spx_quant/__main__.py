@@ -68,7 +68,8 @@ def cmd_profile(a, params) -> int:
         print(p if p else "no profile saved; run: python -m spx_quant profile set --net-liq N --margin reg_t|portfolio")
         return 0
     try:
-        p = prof.validate(a.net_liq, a.margin, a.bp_cap, a.dt_limit, a.notify, a.email_to, a.max_worst_case)
+        p = prof.validate(a.net_liq, a.margin, a.bp_cap, a.dt_limit, a.notify, a.email_to, a.max_worst_case,
+                          a.book_bp_cap, a.book_worst_case)
     except prof.ProfileError as e:
         prev = _profile_or_none(a)
         print(f"rejected: {e}")
@@ -324,6 +325,10 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--email-to", default="")
     p.add_argument("--max-worst-case", type=float, default=prof.DEFAULT_MAX_WORST_CASE,
                    help="largest stress-test loss allowed per proposal, as a fraction of net liq (default 0.05)")
+    p.add_argument("--book-bp-cap", type=float, default=None,
+                   help="most buying power the positions taken may hold together, as a fraction of net liq (default 0.5)")
+    p.add_argument("--book-worst-case", type=float, default=None,
+                   help="most the positions taken may lose together in the stress test, as a fraction of net liq (default 0.3)")
     p.set_defaults(fn=cmd_profile)
 
     def replayable(q):

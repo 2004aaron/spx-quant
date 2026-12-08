@@ -140,6 +140,14 @@ A proposal email says nothing about the other positions you hold. When held posi
 size, the email says only "Sized down from 3 to 2 lots to fit your remaining buying power."
 The list of held positions and the dollars left (US-13-AC1) stays in the log: `scan.detail.notes`.
 
+Two limits apply to everything you have taken together (added 2026-12-08, both [UNVALIDATED]): the buying
+power those positions hold (`book_bp_cap_pct`, 50% of net liq by default) and the sum of their stated worst
+cases (`book_worst_case_pct`, 30%). Remaining buying power is measured against the first, so the engine is
+stricter than S-KR1's check (net liq minus what is held), never looser. When the second sets the size the
+email says "Sized down from 3 to 2 lots to keep your open trades inside the whole-book worst-case limit."
+A full book gets a stand-down that names the limit. Only positions recorded as taken count: the paper book
+of every proposal is not capped. Both limits are on the Settings page and on `profile set`.
+
 ## Take-profit by GTC order (added 2026-11-16)
 
 StormGlass never places or closes trades, so the 50% exit lives at the investor's broker. Every
