@@ -28,10 +28,10 @@ from pathlib import Path
 from spx_quant import actions, clock, digest, store
 from spx_quant import profile as prof
 
-NUMBERS = ("net_liq", "bp_cap_pct", "delta_theta_limit", "max_worst_case_pct")
+NUMBERS = ("net_liq", "bp_cap_pct", "delta_theta_limit", "max_worst_case_pct", "book_bp_cap_pct", "book_worst_case_pct")
 SWITCHES = {"alerts": True, "monday_email": True, "friday_email": True}
 BOOKS = ("paper", "taken")
-FIELDS = {"net_liq", "margin_type", "bp_cap_pct", "delta_theta_limit", "max_worst_case_pct", "digest_book", *SWITCHES}
+FIELDS = {*NUMBERS, "margin_type", "digest_book", *SWITCHES}
 MAX_BODY = 2048
 EMAIL = re.compile(r"^[a-z0-9._%+\-]{1,64}@[a-z0-9.\-]{1,190}\.[a-z]{2,24}$")
 PAGE = (Path(__file__).parent / "page.html").read_text(encoding="utf-8")
@@ -80,7 +80,9 @@ def plain(item: dict) -> dict:
 
 def defaults(email: str) -> dict:
     return {"email": email, "saved": False, "net_liq": None, "margin_type": "reg_t", "bp_cap_pct": prof.DEFAULT_BP_CAP,
-            "delta_theta_limit": None, "max_worst_case_pct": prof.DEFAULT_MAX_WORST_CASE, "digest_book": "paper", **SWITCHES}
+            "delta_theta_limit": None, "max_worst_case_pct": prof.DEFAULT_MAX_WORST_CASE,
+            "book_bp_cap_pct": prof.DEFAULT_BOOK_BP_CAP, "book_worst_case_pct": prof.DEFAULT_BOOK_WORST_CASE,
+            "digest_book": "paper", **SWITCHES}
 
 
 def read(email: str) -> dict:
@@ -101,7 +103,8 @@ def check(email: str, body: dict) -> dict:
     dt = body.get("delta_theta_limit")
     p = prof.validate(body.get("net_liq"), body.get("margin_type"), body.get("bp_cap_pct", prof.DEFAULT_BP_CAP),
                       None if dt in (None, "") else dt, "email", email,
-                      body.get("max_worst_case_pct", prof.DEFAULT_MAX_WORST_CASE))
+                      body.get("max_worst_case_pct", prof.DEFAULT_MAX_WORST_CASE),
+                      body.get("book_bp_cap_pct"), body.get("book_worst_case_pct"))
     if not p.net_liq <= 1e10 or not p.delta_theta_limit <= 1000:
         raise prof.ProfileError("a value is out of range")
     book = body.get("digest_book", "paper")

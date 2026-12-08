@@ -340,6 +340,15 @@
           <input id="delta_theta_limit" type="number" inputmode="decimal" min="0.1" max="1000" step="any" placeholder="Tier default">
         </fieldset>
         <fieldset class="card">
+          <legend>Limits on all your open trades together</legend>
+          <div class="pair">
+            <div><label for="book_bp_cap_pct">Buying power in use, % of net liq <span class="hint">Once the trades you took hold this much, new proposals shrink, then stop until one closes.</span></label>
+              <input id="book_bp_cap_pct" type="number" inputmode="decimal" min="0.1" max="100" step="any" required></div>
+            <div><label for="book_worst_case_pct">Worst case, % of net liq <span class="hint">The most your open trades may lose together if every stress test hit at once.</span></label>
+              <input id="book_worst_case_pct" type="number" inputmode="decimal" min="0.1" max="100" step="any" required></div>
+          </div>
+        </fieldset>
+        <fieldset class="card">
           <legend>Emails</legend>
           <div class="switches">
           <label class="switch"><input type="checkbox" id="alerts"><span>Scan alerts and reports <small>The 10:30 and 1:25 scans, the daily P/L and the weekly report</small></span></label>
@@ -422,7 +431,7 @@ async function api(method, path, body) {
 }
 
 function form() {
-  return JSON.stringify(["net_liq", "margin_type", "bp_cap_pct", "max_worst_case_pct", "delta_theta_limit", "digest_book"].map(k => $(k).value)
+  return JSON.stringify(["net_liq", "margin_type", "bp_cap_pct", "max_worst_case_pct", "book_bp_cap_pct", "book_worst_case_pct", "delta_theta_limit", "digest_book"].map(k => $(k).value)
     .concat(["alerts", "monday_email", "friday_email"].map(k => $(k).checked)));
 }
 function preview() {
@@ -441,6 +450,8 @@ function fill(p) {
   $("margin_type").value = p.margin_type;
   $("bp_cap_pct").value = +(p.bp_cap_pct * 100).toFixed(2);
   $("max_worst_case_pct").value = +(p.max_worst_case_pct * 100).toFixed(2);
+  $("book_bp_cap_pct").value = +(p.book_bp_cap_pct * 100).toFixed(2);
+  $("book_worst_case_pct").value = +(p.book_worst_case_pct * 100).toFixed(2);
   $("delta_theta_limit").value = p.saved && p.delta_theta_limit != null ? p.delta_theta_limit : "";
   for (const k of ["alerts", "monday_email", "friday_email"]) $(k).checked = !!p[k];
   $("digest_book").value = p.digest_book;
@@ -559,6 +570,7 @@ $("f-profile").onsubmit = async e => {
   try {
     fill(await api("PUT", "/api/profile", { net_liq: parseFloat($("net_liq").value), margin_type: $("margin_type").value,
       bp_cap_pct: parseFloat($("bp_cap_pct").value) / 100, max_worst_case_pct: parseFloat($("max_worst_case_pct").value) / 100,
+      book_bp_cap_pct: parseFloat($("book_bp_cap_pct").value) / 100, book_worst_case_pct: parseFloat($("book_worst_case_pct").value) / 100,
       delta_theta_limit: dt === "" ? null : parseFloat(dt), digest_book: $("digest_book").value,
       alerts: $("alerts").checked, monday_email: $("monday_email").checked, friday_email: $("friday_email").checked }));
     say("form", "Saved. The next scan uses these.", true);

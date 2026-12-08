@@ -6,8 +6,11 @@ The worst-case limit works the same way on the stress-test loss: contracts are c
 until contracts x loss per lot fits inside max_worst_case_pct of net liquidation.
 Buying power is what the broker holds; the worst case is what can actually be lost,
 and for a naked option the second can be several times the first.
-Remaining buying power (US-13) is a second cap: net liquidation minus what positions
-already taken still hold. The per-position cap and the remaining amount both apply.
+Remaining buying power (US-13) is a second cap: the whole-book cap (book_bp_cap_pct of net
+liquidation) minus what positions already taken still hold. The per-position cap and the
+remaining amount both apply. The stress test has the same pair: each proposal inside
+max_worst_case_pct, and the stated worst cases of everything held plus the new one inside
+book_worst_case_pct.
 Delta:theta limit 1:N means |net delta| x N <= theta; delta in share-equivalents,
 theta in dollars per day. The ratio does not change with contract count.
 """
@@ -16,6 +19,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from .profile import Profile
+
+BOOK_WORST = "whole-book worst case"   # Sized.limited_by when the room under book_worst_case_pct set the size
 
 
 def cents(x: float) -> int:
@@ -42,8 +47,9 @@ class Sized:
     worst_total: float = 0.0
     worst_limit: float = 0.0
     bp_contracts: int = 0          # what the buying-power cap alone would allow
-    limited_by: str = ""           # "buying power", "remaining buying power" or "worst case"
-    available: float | None = None  # remaining buying power after taken positions (US-13); None = not tracked
+    limited_by: str = ""           # "buying power", "remaining buying power", "worst case" or BOOK_WORST
+    available: float | None = None  # remaining buying power under the whole-book cap after taken positions (US-13); None = not tracked
+    worst_room: float | None = None  # stress loss still allowed under the whole-book limit; None = not tracked
 
     @property
     def ok(self) -> bool:
@@ -63,7 +69,8 @@ class Sized:
                 "cap": self.cap, "delta_per_lot": self.delta_per_lot, "theta_per_lot": self.theta_per_lot,
                 "dt_limit": self.dt_limit, "dt_ratio": self.dt_ratio, "reasons": self.reasons, "codes": self.codes,
                 "worst_per_lot": self.worst_per_lot, "worst_total": self.worst_total, "worst_limit": self.worst_limit,
-                "bp_contracts": self.bp_contracts, "limited_by": self.limited_by, "available": self.available}
+                "bp_contracts": self.bp_contracts, "limited_by": self.limited_by, "available": self.available,
+                "worst_room": self.worst_room}
 
 
 def delta_theta_ok(delta: float, theta: float, limit: float) -> bool:
@@ -71,7 +78,8 @@ def delta_theta_ok(delta: float, theta: float, limit: float) -> bool:
 
 
 def size(profile: Profile, bp_per_lot: float, delta_per_lot: float, theta_per_lot: float,
-         worst_per_lot: float = 0.0, dt_limit: float | None = None, available: float | None = None) -> Sized:
+         worst_per_lot: float = 0.0, dt_limit: float | None = None, available: float | None = None,
+         worst_room: float | None = None) -> Sized:
     """dt_limit replaces the profile's delta:theta limit when given (naked put in an uptrend)."""
     cap = profile.bp_cap_dollars
     dt = profile.delta_theta_limit if dt_limit is None else dt_limit
@@ -99,6 +107,14 @@ def size(profile: Profile, bp_per_lot: float, delta_per_lot: float, theta_per_lo
             s.reasons.append(f"worst case ${s.worst_per_lot:,.2f} per lot is over the ${s.worst_limit:,.2f} limit "
                              f"({profile.max_worst_case_pct:.0%} of ${profile.net_liq:,.0f})")
             s.codes.append("over_worst_case")
+        if worst_room is not None:
+            s.worst_room = round(worst_room, 2)
+            by_room = max(cents(worst_room), 0) // cents(s.worst_per_lot)
+            if by_room < n:
+                n, s.limited_by = by_room, BOOK_WORST
+            if by_room == 0 and by_worst > 0:
+                s.reasons.append(f"whole-book worst case: {usd(max(worst_room, 0))} of room left, {usd(s.worst_per_lot)} needed")
+                s.codes.append("over_book_worst")
     if s.bp_contracts == 0:
         s.reasons.append(f"needs ${bp_per_lot:,.2f} of buying power per lot; cap is ${cap:,.2f} "
                          f"({profile.bp_cap_pct:.0%} of ${profile.net_liq:,.0f}, {profile.margin_type})")
