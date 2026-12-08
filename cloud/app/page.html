@@ -456,7 +456,8 @@ function openRow(p, i) {
   if (p.at_target) name.appendChild(el("span", "pill", "at target"));
   main.append(name, el("div", "det", `${p.strikes} · ${lots(p.lots)} · expires ${day(p.expires)} (${p.dte}d)`));
   const dl = el("dl", "facts2");
-  fact(dl, "Cushion", pct(p.away, 1)); fact(dl, "Buying power", usd(p.bp)); fact(dl, "Credit", usd(p.credit));
+  const past = p.away < 0;   // the index has crossed the nearest short strike
+  fact(dl, past ? "Past strike" : "Cushion", pct(past ? -p.away : p.away, 1)); fact(dl, "Buying power", usd(p.bp)); fact(dl, "Credit", usd(p.credit));
   const pl = el("div", "pl"), amt = el("div", "amt", usd(p.pnl, true)); tone(amt, p.pnl);
   const bar = el("div", "bar"), fillBar = el("i", p.pct < 0 ? "down" : "up");
   fillBar.style.width = Math.max(2, Math.min(100, Math.abs(p.pct || 0) / 0.5 * 100)) + "%";

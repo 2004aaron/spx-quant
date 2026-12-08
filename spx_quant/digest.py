@@ -28,11 +28,13 @@ TOP = 10
 BOOK_NAME = {"taken": "your book", "paper": "paper book"}
 BOOK_NOTE = {"taken": "Your book: the proposals you accepted or modified, at the lots you took.",
              "paper": "Paper book: every proposal at full size, closed at the profit target or at expiration."}
-MARKS_NOTE = ("To short strike: how far the index was from the nearest short strike at the latest mark. "
+MARKS_NOTE = ("To short strike: how far the index was from the nearest short strike at the latest mark; "
+              "negative means the index was past it. "
               "P/L is paper P/L from the engine's closing mid marks, not money earned.")
 
 
-HTML_NOTE = ("Cushion: how far the index is from your nearest short strike. Bars show progress to the 50% profit target. "
+HTML_NOTE = ("Cushion: how far the index is from your nearest short strike. Past the strike: the index has crossed it. "
+             "Bars show progress to the 50% profit target. "
              "P/L is from the engine's closing marks, not money earned.")
 
 
@@ -49,7 +51,7 @@ class Position:
     marked: str | None
     worst: float | None      # worst case stated in the proposal, scaled to the lots held (negative)
     bp: float                # buying power, scaled to the lots held
-    away: float | None       # nearest short strike, as a fraction of the mark's index level
+    away: float | None       # room to the nearest short strike, as a fraction of the mark's index level; negative once past it
     at_target: bool
     closed: str | None       # market date it left the book
     how: str | None
@@ -103,12 +105,13 @@ def book(conn, asof: date, kind: str = "taken") -> list[Position]:
             pct = round(pnl / (a["credit_per_lot"] * lots), 4) if a["credit_per_lot"] else None
             how = "take-profit order" if d["source"] == "presumed" or d["reason"].startswith("take-profit") else how
         worst = (a["risk"] or {}).get("worst_case")
-        shorts = [l["strike"] for l in a["legs"] if l["qty"] < 0]
+        spot = m["spot"] if m else None   # a short put has room while the index is above its strike, a short call while below
+        room = [(spot - l["strike"] if l["right"] == "P" else l["strike"] - spot) / spot for l in a["legs"] if l["qty"] < 0] if spot else []
         out.append(Position(
             alert=a, lots=lots, entered=a["market_date"], expires=exp, dte=(date.fromisoformat(exp) - asof).days,
             credit=round(a["credit_per_lot"] * lots, 2), pnl=pnl, pct=pct, marked=m["market_date"] if m else None,
             worst=round(worst * scale, 2) if worst is not None else None, bp=round((a["bp_per_lot"] or 0.0) * lots, 2),
-            away=min(abs(k - m["spot"]) / m["spot"] for k in shorts) if m and m["spot"] and shorts else None,
+            away=min(room) if room else None,
             at_target=bool(m and m["exit_signal"] and not closed), closed=closed, how=how))
     return out
 
@@ -150,7 +153,7 @@ def _item(p: Position, risk: bool, worst: bool = False) -> str:
     """One position as a row: name and plain details on the left, the number that matters on the right.
     `worst` adds the stated worst case to the details (the one-list Monday outlook)."""
     tag = (" " + h.pill("AT\u00a0TARGET", h.GREEN)) * p.at_target
-    cushion = f" · {p.away:.1%} cushion" if p.away is not None else ""
+    cushion = "" if p.away is None else f" · {-p.away:.1%} past the strike" if p.away < 0 else f" · {p.away:.1%} cushion"
     detail = f"{p.strikes} · {p.lots} lot{'s' * (p.lots != 1)} · " + (
         f"worst case {_money(p.worst)}" if worst and p.worst is not None else f"entered {_day(p.entered)}")
     when = f"Expires {_day(p.expires)} ({p.dte}d){cushion}"
