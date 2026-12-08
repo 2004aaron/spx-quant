@@ -63,6 +63,18 @@ class BookTest(unittest.TestCase):
         self.assertAlmostEqual(p.away, min(768.37 - self.put["strike"], self.call["strike"] - 768.37) / 768.37)
         self.assertEqual((p.name, p.strikes), ("strangle XSP", "717P/811C"))
 
+    def test_cushion_goes_negative_once_the_index_is_past_a_short_strike(self):
+        for d, day, spot, leg in ((29, D29, 714.13, self.put), (30, D30, 814.2, self.call)):   # under the 717 put, then over the 811 call
+            mids = {l["sym"]: 9.0 if l is leg else 1.0 for l in (self.put, self.call)}          # 10.00 to close against 8.17 collected: a loss, no exit
+            mark.run(self.conn, PatchedSource(pt(d), spot=spot * 10, quote_et=f"2026-09-{d}T16:14:59", mids=mids), PARAMS)
+            p, = digest.book(self.conn, day, "paper")
+            self.assertIsNone(p.closed)
+            self.assertAlmostEqual(p.away, -abs(spot - leg["strike"]) / spot)
+            self.assertIn(f"{-p.away:.1%} past the strike", digest._item(p, False))
+            self.assertNotIn("cushion", digest._item(p, False))
+            self.assertEqual(digest._row(p, False)[-1], f"{p.away:.1%}")
+            self.assertTrue(digest._row(p, False)[-1].startswith("-"))
+
     def test_paper_book_closes_at_the_first_mark_that_flags_the_target(self):
         self.next_day(29, put=2.0, call=1.0)          # 300 to close against 817 collected: past the 50% target
         self.next_day(30, put=5.0, call=3.0)
