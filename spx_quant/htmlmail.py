@@ -126,12 +126,14 @@ def callout(text) -> Raw:
 
 
 def button(url: str, label: str = "Open StormGlass", quiet: bool = False) -> Raw:
-    """The link to the site. Solid when it is the email's only action; a plain link under answer buttons,
-    so an email never shows two primary actions."""
+    """The link to the site. Solid when it is the email's only action; outlined under answer buttons, so an
+    email never shows two primary actions. Outlined is still a full-size button: a text link was too small
+    to tap on a phone."""
     if quiet:
-        return Raw(f'<p style="margin:18px 0 0 0;font-size:13px"><a href="{escape(url)}" target="_blank" '
-                   f'style="color:{NAVY};font-weight:600;text-decoration:underline">{e(label)}</a>'
-                   f'<span style="color:{MUTED}">&nbsp; your portfolio and settings</span></p>')
+        return Raw(f'<div style="margin:22px 0 0 0"><a href="{escape(url)}" target="_blank" style="display:inline-block;'
+                   f'padding:11px 16px;border-radius:10px;font-size:15px;font-weight:600;text-decoration:none;'
+                   f'background-color:{CARD};color:{INK};border:1px solid {RULE}">{e(label)}</a>'
+                   f'<div style="margin:6px 0 0 0;font-size:12px;color:{MUTED}">Your portfolio and settings</div></div>')
     return Raw(f'<table role="presentation" cellpadding="0" cellspacing="0" style="margin:24px 0 0 0"><tr>'
                f'<td bgcolor="{NAVY}" style="border-radius:10px"><a href="{escape(url)}" target="_blank" '
                f'style="display:inline-block;padding:13px 24px;font-size:15px;font-weight:600;color:{CREAM};'
@@ -248,14 +250,14 @@ def _zone(res: ScanResult) -> list:
 def _button(label: str, href: str, solid: bool) -> str:
     style = (f"background-color:{NAVY};color:{CREAM};border:1px solid {NAVY}" if solid
              else f"background-color:{CARD};color:{INK};border:1px solid {RULE}")
-    return (f'<td style="padding:0 8px 8px 0"><a href="{e(href)}" style="display:inline-block;padding:11px 16px;white-space:nowrap;'
-            f'border-radius:10px;font-size:15px;font-weight:600;text-decoration:none;{style}">{e(label)}</a></td>')
+    return (f'<a href="{e(href)}" style="display:inline-block;margin:0 8px 8px 0;padding:11px 16px;white-space:nowrap;'
+            f'border-radius:10px;font-size:15px;font-weight:600;text-decoration:none;{style}">{e(label)}</a>')
 
 
 def answers(aid: str, choices: list[tuple[str, str, bool]], reply_to: str | None) -> str | None:
-    """A row of buttons, (label, answer, solid) each: site links that record the answer on the account
-    (actions.py) when the site is set up, else replies whose subject carries the alert ID and whose first
-    line is the decision. None when neither is possible."""
+    """A row of buttons, (label, answer, solid) each, that wraps on a narrow screen: site links that record
+    the answer on the account (actions.py) when the site is set up, else replies whose subject carries the
+    alert ID and whose first line is the decision. None when neither is possible."""
     site = [actions.link(aid, a) for _, a, _ in choices]
     if all(site):
         hrefs = site
@@ -282,7 +284,7 @@ def _answer(aid: str, reply_to: str | None) -> list:
                       reply_to)
     if buttons is None:
         return [callout(how)]
-    return [Raw(f'<table cellpadding="0" cellspacing="0" style="margin:22px 0 0 0"><tr>{buttons}</tr></table>')]
+    return [Raw(f'<div style="margin:22px 0 0 0">{buttons}</div>')]
 
 
 def _why(res: ScanResult) -> str:

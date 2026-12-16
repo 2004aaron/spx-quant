@@ -121,12 +121,20 @@ class OneMainActionTest(unittest.TestCase):
     def proposal(self):
         return pipeline.scan(memdb(), replay(), EMAIL, PARAMS, "13:25", send=False).result
 
-    def test_site_link_is_a_plain_link_under_answer_buttons(self):
+    def test_site_link_is_an_outlined_button_under_answer_buttons(self):
         with mock.patch.dict("os.environ", SITE):
             html = htmlmail.alert_html(self.proposal(), "A1", EOD)
         self.assertEqual(html.count("https://x.example/?act="), 3)   # I took it, I passed, Took fewer
-        self.assertIn('href="https://x.example/"', html)
         self.assertNotIn(f'bgcolor="{htmlmail.NAVY}" style="border-radius:10px"', html)   # no second solid button
+        site = html.split('href="https://x.example/"')[1].split(">")[0]
+        self.assertIn("padding:11px 16px", site)                     # a phone-size tap target, not a text link
+        self.assertIn(f"background-color:{htmlmail.CARD}", site)
+
+    def test_answer_buttons_wrap_on_a_phone(self):
+        with mock.patch.dict("os.environ", SITE):
+            html = htmlmail.alert_html(self.proposal(), "A1", EOD)
+        row = html.split("https://x.example/?act=")[0].rsplit("<", 2)[1]   # what holds the first button
+        self.assertTrue(row.startswith("div"), row)                  # three cells in one table row ran off a 390px screen
 
     def test_site_button_is_solid_when_it_is_the_only_action(self):
         with mock.patch.dict("os.environ", SITE):
